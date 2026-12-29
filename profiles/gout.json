@@ -1,0 +1,25 @@
+{
+  "name": "gout",
+  "description": "高尿酸血症 / 痛风（非急性发作期、未合并肾功能不全成人参考）",
+  "base": "male_30_49",
+  "use_supplements": true,
+  "cooking_buffer": true,
+  "exclude_names": ["猪肝", "酵母(干)"],
+  "glycemic": {
+    "enabled": true,
+    "gl_max": 130.0,
+    "avg_gi_max": 55.0,
+    "refined_carb_pct_e_max": 10.0
+  },
+  "group_limits": [
+    {"name": "group:meat_poultry", "names": ["猪肉(瘦)", "牛肉(瘦)", "羊肉(瘦)", "鸡肉(均值)"], "max_g": 75},
+    {"name": "group:fish_total", "tags": ["fish"], "max_g": 100},
+    {"name": "group:dry_soy", "names": ["黄豆(干)"], "max_g": 25},
+    {"name": "group:veg_min", "tags": ["vegetable"], "min_g": 500},
+    {"name": "group:fruit_range", "tags": ["fruit"], "min_g": 200, "max_g": 350},
+    {"name": "group:dairy_range", "tags": ["dairy"], "min_g": 300, "max_g": 500},
+    {"name": "group:oil_range", "tags": ["oil"], "min_g": 20, "max_g": 30}
+  ],
+  "milp_max_k": 16,
+  "notes": "依据国家卫健委《成人高尿酸血症与痛风食养指南(2024年版)》：避免动物内脏与高嘌呤酵母粉；畜禽肉每日控制在一手掌心（本例上限 75g/日），鱼类水产限量≤100g/日（低嘌呤优先，EPA+DHA 缺口默认由鱼油补剂补足，避免为凑 ω-3 猛吃中高嘌呤鱼；若加 --no-supplements 纯食物需把 group:fish_total 上限放宽至约 120g 以上才可行），干黄豆≤25g/日（豆腐等加工豆制品嘌呤降低且植物嘌呤利用率低，可适量）；鼓励奶≥300g/日、蔬菜≥500g/日、水果200~350g/日、烹调油≤30g/日、低 GI 碳水与纤维≥25g。数据局限：成分表无逐食物嘌呤定量数据，故采用指南的食物分级与类别重量上限建模（属代理约束而非精确嘌呤 mg 计量）。另需自行保证每日饮水 2000~3000mL（心肾功能正常者）、严格戒酒（模型内酒精为0）；急性发作期或合并肾病须遵医嘱调整，不可停用降尿酸药。"
+}

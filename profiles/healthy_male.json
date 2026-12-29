@@ -1,0 +1,8 @@
+{
+  "name": "healthy_male",
+  "description": "健康成年男性（30–49 岁）",
+  "base": "male_30_49",
+  "use_supplements": false,
+  "cooking_buffer": true,
+  "notes": "采用默认 DRIs 2023 需求、完整 AMDR、钠≤2000mg、食物总重≤2000g 与升糖预防护栏（GL≤150、平均 GI≤55、精制碳水≤15%E）；默认含烹调损失缓冲，不设胆固醇硬上限。如想叠加补剂优化可加 --supplements。"
+}

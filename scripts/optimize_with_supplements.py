@@ -30,12 +30,14 @@ class SupplementDietModel(DietModel):
     # 即「食物/f + 补剂 ≥ 需求」；UL 同一行也按有效摄入口径计算。
     def __init__(self, profile="male_30_49", require_epa_dha=True, require_eaa=True,
                  cooking_buffer=True, supplement_ids=None, price_variant="baseline",
-                 cholesterol_limit_mg=None, iodine_baseline_ug=30.0, **diet_kwargs):
+                 cholesterol_limit_mg=None, iodine_baseline_ug=30.0,
+                 supplement_exclusions=None, dataset=None, **diet_kwargs):
         all_sups = SUPS["supplements"]
+        excl = set(supplement_exclusions or [])
         if supplement_ids is None:
-            self.sups = list(all_sups)
+            self.sups = [s for s in all_sups if s["id"] not in excl]
         else:
-            self.sups = [s for s in all_sups if s["id"] in supplement_ids]
+            self.sups = [s for s in all_sups if s["id"] in supplement_ids and s["id"] not in excl]
         self.m = len(self.sups)
         self.dose_cost = np.array([
             s["price_variants"].get(price_variant, s["cost_per_dose"]) if price_variant != "baseline"
@@ -44,44 +46,47 @@ class SupplementDietModel(DietModel):
         self.max_doses = np.array([s["max_doses"] for s in self.sups], dtype=float)
         self.max_interval_days = np.array(
             [int(s.get("max_interval_days", MAX_INTERVAL_DAYS)) for s in self.sups], dtype=int)
+        data = dataset if dataset is not None else DATA
+        nut_keys = list(data["foods"][0]["nutrients"].keys()) if data["foods"] else []
+        for s in self.sups:
+            for k in s["nutrients_per_dose"]:
+                if k not in nut_keys:
+                    nut_keys.append(k)
         self.sup_nut = {k: np.array([s["nutrients_per_dose"].get(k, 0.0) for s in self.sups])
-                        for k in DATA["foods"][0]["nutrients"].keys()}
+                        for k in nut_keys}
         super().__init__(profile=profile, require_epa_dha=require_epa_dha,
                          require_eaa=require_eaa, cholesterol_limit_mg=cholesterol_limit_mg,
-                         iodine_baseline_ug=iodine_baseline_ug,
+                         iodine_baseline_ug=iodine_baseline_ug, dataset=dataset,
                          cooking_buffer=cooking_buffer, **diet_kwargs)
 
-    def _sup_vec(self, name):
-        """无公式行（如 group:）的兜底补剂列；普通营养/上限行均走 _row_formulas。"""
-        if name.startswith("group:"):
-            return np.zeros(self.m)
-        if name.startswith("UL:"):
-            return self.sup_nut.get(name[3:], np.zeros(self.m))
-        return self.sup_nut.get(name, np.zeros(self.m))
-
-    def _sup_compound(self, key):
+    def _sup_compound(self, key, absorb=False):
         """补剂侧复合营养向量（每剂），与 DietModel._food_compound_vec 键一一对应。"""
         z = np.zeros(self.m)
         if key == "n3_pufa":
-            return self._sup_compound("ala") + self._sup_compound("epa") + self._sup_compound("dha")
-        if key in ("epa_dha",):
-            return self.sup_nut.get("epa", z) + self.sup_nut.get("dha", z)
-        if key == "carb_avail":
-            return np.maximum(self.sup_nut.get("carb", z) - self.sup_nut.get("fiber", z), 0.0)
-        if key in ("glycemic_load", "refined_carb_avail"):
-            return z  # 现有补剂均不含精制碳水/可利用碳水（仅胶囊油脂能量）
-        return self.sup_nut.get(key, z)
+            vec = self._sup_compound("ala") + self._sup_compound("epa") + self._sup_compound("dha")
+        elif key == "epa_dha":
+            vec = self.sup_nut.get("epa", z) + self.sup_nut.get("dha", z)
+        elif key == "carb_avail":
+            vec = np.maximum(self.sup_nut.get("carb", z) - self.sup_nut.get("fiber", z), 0.0)
+        elif key in ("glycemic_load", "refined_carb_avail", "__weight_g__"):
+            vec = z  # 现有补剂不含可利用碳水，且不计入食物重量
+        else:
+            vec = self.sup_nut.get(key, z)
+        if absorb and key in self.abs_sup:
+            return vec * self.abs_sup[key]
+        return vec
 
     def _compound_vec(self, key):
-        return np.concatenate([super()._compound_vec(key), self._sup_compound(key)])
+        return np.concatenate([self._food_compound_vec(key), self._sup_compound(key)])
 
     def matrix_full(self):
         """补上补剂列后的营养/上限约束矩阵，列顺序 [x(食物克), s(补剂剂数)]。"""
         A, lb, ub = self.matrix()
         S = np.zeros((len(self.rows), self.m))
         for r_i, (name, *_) in enumerate(self.rows):
-            fn = self._row_formulas.get(name)
-            S[r_i] = fn(self._sup_compound) if fn is not None else self._sup_vec(name)
+            if name in self._row_food_only:
+                continue
+            S[r_i] = self._row_formulas[name](self._sup_compound)
         A_full = np.hstack([A, S])
         return A_full, lb, ub
 
@@ -234,7 +239,7 @@ class SupplementDietModel(DietModel):
         intakes = {name: float(np.dot(A[i], x))
                    for i, (name, *_) in enumerate(self.rows)
                    if not name.startswith(("UL:", "group:", "EAA:", "risk:"))}
-        eaa = {aa: float(np.dot(self._row(aa), x[:self.n])) * 1000 for aa in DATA["eaa_pattern"]}
+        eaa = {aa: float(np.dot(self._row(aa), x[:self.n])) * 1000 for aa in self.data["eaa_pattern"]}
         total = float(np.dot(np.concatenate([self.cost_g, self.dose_cost]), x))
         risk = self.risk_status(x)
         foods = [(self.foods[i]["name"], x[i], self.cost_g[i] * x[i])

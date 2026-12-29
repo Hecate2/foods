@@ -1,0 +1,25 @@
+{
+  "name": "diabetes",
+  "description": "糖尿病 / 高血糖人群严格控糖（非妊娠、肾功能正常成人参考）",
+  "base": "male_30_49",
+  "use_supplements": false,
+  "cooking_buffer": true,
+  "amdr_overrides": {
+    "carb_pct_e": [45, 60],
+    "protein_pct_e": [15, 20]
+  },
+  "glycemic": {
+    "enabled": true,
+    "gl_max": 100.0,
+    "avg_gi_max": 55.0,
+    "refined_carb_pct_e_max": 5.0
+  },
+  "cholesterol_limit_mg": 300,
+  "group_limits": [
+    {"name": "group:veg_min", "tags": ["vegetable"], "min_g": 400},
+    {"name": "group:fruit_max", "tags": ["fruit"], "max_g": 200},
+    {"name": "group:oil_max", "tags": ["oil"], "max_g": 30}
+  ],
+  "milp_max_k": 12,
+  "notes": "依据国家卫健委《成人糖尿病食养指南(2023年版)》：碳水供能比 45~60%、蛋白质 15~20%、主食定量并优选全谷物和低 GI 食物（GI≤55），水果限量（≤200g），烹调油≤30g。日 GL≤100、精制谷物碳水≤5%E 为严格控糖护栏；胆固醇≤300mg 兼顾常见血脂异常。模型只约束全天总量与平均 GI，不模拟单餐峰值：实际执行须三餐定时定量、主食分餐，胰岛素/磺脲类等用药者防低血糖并遵医嘱。"
+}

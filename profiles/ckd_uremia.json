@@ -1,0 +1,34 @@
+{
+  "name": "ckd_uremia",
+  "description": "慢性肾脏病 CKD3–5 期非透析低蛋白饮食（含尿毒症未透析期参考，IBW≈65kg）",
+  "base": "male_30_49",
+  "use_supplements": true,
+  "cooking_buffer": true,
+  "min_energy": 1950,
+  "max_energy": 2100,
+  "requirement_overrides": {
+    "protein": 39
+  },
+  "nutrient_bounds": {
+    "protein": {"ub": 45},
+    "p": {"ub": 900},
+    "k": {"ub": 2500},
+    "na": {"ub": 2000}
+  },
+  "amdr_overrides": {
+    "protein_pct_e": [7, 10],
+    "carb_pct_e": [45, 65],
+    "fat_pct_e": [25, 35]
+  },
+  "glycemic": {
+    "enabled": false
+  },
+  "disabled_supplements": ["iodine_k"],
+  "group_limits": [
+    {"name": "group:egg_max", "names": ["鸡蛋"], "max_g": 55},
+    {"name": "group:milk_max", "tags": ["dairy"], "max_g": 300},
+    {"name": "group:oil_range", "tags": ["oil"], "min_g": 25, "max_g": 40}
+  ],
+  "milp_max_k": 20,
+  "notes": "依据国家卫健委《成人慢性肾脏病食养指南(2024年版)》：理想体重 IBW=身高(cm)-105（本例 IBW≈65kg），CKD3–5 期非透析蛋白 0.6 g/(kg·d)≈39g/d（上限 45g），能量 30~35 kcal/(kg·d)；盐<5g（钠≤2000mg）、烹调油 25~40g、磷≤900mg（指南 800~1000mg 内）、钾≤2500mg（指南 2000~3000mg 内，无高钾且尿量正常者）、蛋≤1个(≤55g)、奶≤300mL。重要权衡：低蛋白饮食需以低蛋白主食供能，故默认关闭一般成人的升糖 GL 护栏（仍保留糖添加≤25g 等约束）；禁用含钾 300mg/片的碘钾片，碘改由加碘盐满足。本 profile 必须经肾内科医师/临床营养师确认：透析患者蛋白需上调至 1.0~1.2 g/kg IBW（同时调大 protein ub 与 protein_pct_e），出现水肿/高血钾/高血磷时钠钾磷上限须进一步个体化下调。建议飞水弃汤去钾磷、定期监测白蛋白与电解质，低蛋白饮食常需配合α-酮酸制剂（非本模型补剂）。"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "healthy_female",
+  "description": "健康成年女性（30–49 岁）",
+  "base": "female_30_49",
+  "use_supplements": false,
+  "cooking_buffer": true,
+  "notes": "继承女性 30–49 岁 DRIs 2023（EER 1700 kcal/d，铁 RNI 18mg/d，锌 RNI 8.5mg/d 等），其余默认约束与健康男性一致。孕哺期需另行调整叶酸、铁、碘等需求，不在本 profile 范围内。"
+}
