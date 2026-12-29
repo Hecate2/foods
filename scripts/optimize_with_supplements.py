@@ -19,7 +19,7 @@ from scipy.optimize import linprog, milp, LinearConstraint, Bounds
 from scipy.sparse import lil_matrix, vstack as sp_vstack
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from optimize import DietModel, DATA, ROOT
+from optimize import DietModel, DATA, ROOT, check_milp_solution
 
 SUPS = json.loads((ROOT / "data/supplements.json").read_text(encoding="utf-8"))
 MAX_INTERVAL_DAYS = 7  # 最稀疏：每 7 天才吃 1 份补剂
@@ -85,7 +85,8 @@ class SupplementDietModel(DietModel):
         A_full = np.hstack([A, S])
         return A_full, lb, ub
 
-    def solve_lp(self, cost_multiplier=None, fixed_k=None):
+    def solve_lp(self):
+        """连续优化：min cost（食物克数与补剂日均份数连续）。"""
         A, lb, ub = self.matrix_full()
         ub_rows, lb_rows = np.isfinite(ub), np.isfinite(lb)
         A_ub = np.vstack([A[ub_rows], -A[lb_rows]])
@@ -95,11 +96,14 @@ class SupplementDietModel(DietModel):
         res = linprog(c, A_ub=A_ub, b_ub=b_ub, bounds=bounds, method="highs")
         if not res.success:
             return None
-        return res.x, res.fun
+        return res.x, float(res.fun)
 
     def solve_milp(self, max_k=None, exact_k=None, cost_ub=None, min_cost_weight=0.0,
-                   max_interval_days=MAX_INTERVAL_DAYS):
-        """混合整数优化：食物最低实用量 + 补剂有理数剂量（周期 k≤7 天、每周期 p 份）。"""
+                   max_interval_days=MAX_INTERVAL_DAYS, minimize_count=False, time_limit=180):
+        """混合整数优化：食物最低实用量 + 补剂有理数剂量（周期 k≤max_interval_days）。
+
+        返回 (食物克+补剂日均份向量, 实际日总成本)；minimize_count=True 时最小化总品种数。
+        """
         A, lb, ub = self.matrix_full()
         n, m = self.n, self.m
         N = n + m                 # 连续变量 [x(食物克), s(补剂日均份)]
@@ -174,21 +178,32 @@ class SupplementDietModel(DietModel):
             lb2 = np.append(lb2, -np.inf)
             ub2 = np.append(ub2, cost_ub)
 
-        c = np.concatenate([self.cost_g, self.dose_cost,
-                            np.full(n + m, min_cost_weight), np.zeros(2 * m * K)])
+        if minimize_count:
+            c = np.concatenate([np.zeros(N), np.ones(n + m), np.zeros(2 * m * K)])
+        else:
+            c = np.concatenate([self.cost_g, self.dose_cost,
+                                np.full(n + m, min_cost_weight), np.zeros(2 * m * K)])
         integrality = np.concatenate([np.zeros(N), np.ones(NV - N)])
         ub_all = np.concatenate([cap_all, np.ones(n + m),
                                  w_ub.reshape(-1), M.reshape(-1)])
         bounds = Bounds(np.zeros(NV), ub_all)
         res = milp(c=c, integrality=integrality, bounds=bounds,
                    constraints=LinearConstraint(A2.tocsr(), lb2, ub2),
-                   options={"time_limit": 180})
-        self._last_milp = (A2.tocsr(), lb2, ub2, bounds, res, {"N": N, "Y0": Y0, "Z0": Z0,
-                                                              "W0": W0, "P0": P0, "K": K,
-                                                              "R_SDEF": R_SDEF, "R_WZ": R_WZ})
-        if not res.success:
+                   options={"time_limit": time_limit})
+        A2_csr = A2.tocsr()
+        ok, info = check_milp_solution(res, A2_csr, lb2, ub2, integrality, bounds)
+        self.last_solve_info = info
+        self._last_milp = (A2_csr, lb2, ub2, bounds, res, {"N": N, "Y0": Y0, "Z0": Z0,
+                                                           "W0": W0, "P0": P0, "K": K,
+                                                           "R_SDEF": R_SDEF, "R_WZ": R_WZ})
+        if not ok:
             return None
-        return res.x[:N], res.fun
+        if not info["proven_optimal"]:
+            print(f"WARN: MILP 未证明全局最优（mip_gap={info['mip_gap']:.4f}）：{info['message']}",
+                  file=sys.stderr)
+        x = res.x[:N]
+        info["k_bought"] = int(np.sum(np.round(res.x[Y0:Z0 + m])))
+        return x, float(np.dot(np.concatenate([self.cost_g, self.dose_cost]), x))
 
     @classmethod
     def dose_schedule(cls, d, max_doses=None, max_interval_days=MAX_INTERVAL_DAYS):
@@ -318,6 +333,7 @@ def main():
     for k in range(3, 12):
         sol = m.solve_milp(exact_k=k)
         if sol is None:
+            print(f"  K={k:>2}: 不可行")
             continue
         x, c = sol
         info = m.report(x, f"K={k} 食物+补剂方案", verbose=False)
@@ -372,10 +388,8 @@ def main():
                            "supplements": info["supplements"]})
             print(f"  {label}: {sol[1]:.3f} 元/日 (Δ {sol[1]-res_milp['cost_day']:+.3f})")
 
-    m_no_salt = SupplementDietModel(price_variant=pv)
-    for i, f in enumerate(m_no_salt.foods):
-        if "盐" in f["name"]:
-            m_no_salt.cost_g[i] = 1e6
+    m_no_salt = SupplementDietModel(price_variant=pv,
+                                    food_filter=lambda f: "盐" not in f["name"])
     sol = m_no_salt.solve_milp()
     if sol:
         info = m_no_salt.report(sol[0], verbose=False)

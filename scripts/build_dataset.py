@@ -35,13 +35,17 @@ usda_food = pd.read_csv(SR / "food.csv")
 usda_nut = pd.read_csv(SR / "food_nutrient.csv", usecols=["fdc_id", "nutrient_id", "amount"])
 usda_nut = usda_nut[usda_nut["nutrient_id"].isin(
     [n for ids in USDA_NUTRIENT_IDS.values() for n in ids])]
+# 预先按 fdc_id 建索引，避免每查询一种食物都对全表做布尔过滤
+USDA_BY_FDC = {
+    int(fid): dict(zip(g["nutrient_id"], g["amount"]))
+    for fid, g in usda_nut.groupby("fdc_id")
+}
 
 
 def usda_profile(fdc_id):
     if fdc_id is None:
         return {}
-    sub = usda_nut[usda_nut["fdc_id"] == fdc_id]
-    by_id = dict(zip(sub["nutrient_id"], sub["amount"]))
+    by_id = USDA_BY_FDC.get(int(fdc_id), {})
     out = {}
     for key, ids in USDA_NUTRIENT_IDS.items():
         for i in ids:
@@ -302,13 +306,13 @@ def cap_for(name, default=600):
 
 
 foods = []
-for xls_name, (name, cid, uid) in OFFICIAL_MAP.items():
-    if xls_name == "粳米":
+for official_name, (name, cid, uid) in OFFICIAL_MAP.items():
+    if official_name == "粳米":
         price = min(official["粳米"], official["粳米(10千克袋装)"])
         src = SH_FGW + "（散装与10kg袋装取低）"
     else:
-        price = official[xls_name]
-        src = SH_FGW + f"（{xls_name} {OFFICIAL_VARIANT.get(xls_name, '')}）"
+        price = official[official_name]
+        src = SH_FGW + f"（{official_name} {OFFICIAL_VARIANT.get(official_name, '')}）"
     foods.append({"name": name, "group": "official", "price_kg": price,
                   "source": src, "china_id": cid, "usda_id": uid, "cap_g": cap_for(name)})
 

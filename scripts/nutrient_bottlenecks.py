@@ -41,6 +41,11 @@ LABEL = {
     "pantothenic": "泛酸", "choline": "胆碱", "vit_c": "维生素C",
     "ca": "钙", "p": "磷", "k": "钾", "na": "钠", "mg": "镁",
     "fe": "铁", "i": "碘", "zn": "锌", "se": "硒", "cu": "铜", "mn": "锰",
+    "retinol": "视黄醇",
+}
+GROUP_LABEL = {
+    "group:oils": "烹调油总量(上限)", "group:vegetables": "蔬菜组重量(上限)",
+    "group:liver": "肝脏重量(上限)", "group:total_food_weight": "食物总重量(上限)",
 }
 
 
@@ -48,19 +53,56 @@ def build_buffered_model():
     return DietModel(cooking_buffer=True)
 
 
-def solve_lp_with_bounds(m, lb, ub):
+def solve_lp_with_bounds(m, A, lb, ub):
     ub_rows, lb_rows = np.isfinite(ub), np.isfinite(lb)
-    A_ub = np.vstack([m.A[ub_rows], -m.A[lb_rows]])
+    A_ub = np.vstack([A[ub_rows], -A[lb_rows]])
     b_ub = np.concatenate([ub[ub_rows], -lb[lb_rows]])
-    res = linprog(m.cost_g, A_ub=A_ub, b_ub=b_ub,
-                  bounds=list(zip(np.zeros(m.n), m.cap)), method="highs")
-    return res
+    return linprog(m.cost_g, A_ub=A_ub, b_ub=b_ub,
+                   bounds=list(zip(np.zeros(m.n), m.cap)), method="highs")
+
+
+def row_display(m, name, l, u):
+    """把模型内部归一化行（如 %E/碳水 行 ub=0）还原为可读的需求/上限值与单位。"""
+    if name.startswith("risk:"):
+        body = name[5:]
+        is_min = body.endswith("_min")
+        base = body[:-4] if is_min else body
+        if base in m.risk_pct_spec:
+            _, _, lo, hi = m.risk_pct_spec[base]
+            return ((lo if is_min else None), (hi if not is_min else None), "%E")
+        if name == "risk:gl_max":
+            return None, m.gl_max, "GL"
+        if name == "risk:avg_gi_max":
+            return None, m.avg_gi_max, "GI"
+        if name == "risk:refined_carb_pct_e":
+            return None, m.refined_carb_pct_e_max, "%E"
+    if name.startswith("UL:"):
+        key = name[3:]
+        return None, (u if np.isfinite(u) else None), UNITS.get(key, "")
+    if name.startswith("EAA:"):
+        return (l if np.isfinite(l) else None), None, "g"
+    if name.startswith("group:"):
+        return (l if np.isfinite(l) else None), (u if np.isfinite(u) else None), "g"
+    unit = UNITS.get(name, "")
+    return (l if np.isfinite(l) else None), (u if np.isfinite(u) else None), unit
+
+
+def row_label(name):
+    if name in LABEL:
+        return LABEL[name]
+    if name in GROUP_LABEL:
+        return GROUP_LABEL[name]
+    if name.startswith("UL:"):
+        return LABEL.get(name[3:], name[3:]) + "(UL)"
+    if name.startswith("EAA:"):
+        return f"必需氨基酸:{name[4:]}"
+    return name
 
 
 def main():
     m = build_buffered_model()
-    m.A, lb0, ub0 = m.matrix()
-    res = solve_lp_with_bounds(m, lb0, ub0)
+    A, lb0, ub0 = m.matrix()
+    res = solve_lp_with_bounds(m, A, lb0, ub0)
     assert res.success
     base = res.fun
 
@@ -69,36 +111,31 @@ def main():
     marg = res.ineqlin.marginals
     ub_pos, lb_pos = np.where(ub_rows)[0], np.where(lb_rows)[0]
     n_ub = len(ub_pos)
+    # min 问题下 A_ub x <= b_ub 的 marginal <= 0；放松上下界带来的成本下降均为 -marginal
     shadow_lb = {int(row_idx): float(-marg[n_ub + j])
                  for j, row_idx in enumerate(lb_pos)
                  if not np.isnan(marg[n_ub + j])}
-    shadow_ub = {int(row_idx): float(marg[j])
+    shadow_ub = {int(row_idx): float(-marg[j])
                  for j, row_idx in enumerate(ub_pos)
                  if not np.isnan(marg[j])}
-    # 注意：min 问题下，放松上界 b_ub↑ 的边际变化 = marginal(<=0)，故成本下降 = -marginal
-    shadow_ub = {k: -v for k, v in shadow_ub.items()}
 
     out = []
     for idx, (name, _, l, u) in enumerate(m.rows):
-        if name.startswith(("UL:", "group:", "EAA:")):
-            continue
-        unit = ("%E" if "_pct_e" in name else
-                "GL" if name == "risk:gl_max" else
-                "GI" if name == "risk:avg_gi_max" else UNITS.get(name, ""))
+        req_disp, ub_disp, unit = row_display(m, name, l, u)
         save_lb = None
         if np.isfinite(l):
             lb = lb0.copy(); lb[idx] = -np.inf
-            r = solve_lp_with_bounds(m, lb, ub0)
+            r = solve_lp_with_bounds(m, A, lb, ub0)
             save_lb = base - r.fun if r.success else None
         save_ub = None
         if np.isfinite(u):
             ub = ub0.copy(); ub[idx] = np.inf
-            r = solve_lp_with_bounds(m, lb0, ub)
+            r = solve_lp_with_bounds(m, A, lb0, ub)
             save_ub = base - r.fun if r.success else None
         out.append({
-            "key": name, "label": LABEL.get(name, name), "unit": unit,
-            "requirement": round(float(l), 3) if np.isfinite(l) else None,
-            "upper_bound": round(float(u), 3) if np.isfinite(u) else None,
+            "key": name, "label": row_label(name), "unit": unit,
+            "requirement": round(float(req_disp), 3) if req_disp is not None else None,
+            "upper_bound": round(float(ub_disp), 3) if ub_disp is not None else None,
             "shadow_lb_yuan_per_unit": round(shadow_lb.get(idx, 0.0), 4),
             "shadow_ub_yuan_per_unit": round(shadow_ub.get(idx, 0.0), 5),
             "relax_lb_save_yuan_day": round(save_lb, 4) if save_lb is not None else None,

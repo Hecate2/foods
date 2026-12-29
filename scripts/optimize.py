@@ -5,13 +5,17 @@
 """
 import argparse
 import json
+import sys
 from pathlib import Path
 import numpy as np
 from scipy.optimize import linprog, milp, LinearConstraint, Bounds
-from scipy.sparse import lil_matrix
+from scipy.sparse import lil_matrix, vstack as sp_vstack
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = json.loads((ROOT / "data/dataset.json").read_text(encoding="utf-8"))
+DATA_PATH = ROOT / "data/dataset.json"
+if not DATA_PATH.exists():
+    raise FileNotFoundError(f"缺少 {DATA_PATH}，请先运行 `python scripts/build_dataset.py` 生成数据集。")
+DATA = json.loads(DATA_PATH.read_text(encoding="utf-8"))
 # 烹饪损失缓冲：仅作用于食物来源；补剂不经过烹调（在 SupplementDietModel 中单独处理）。
 COOKING_FACTORS = {"vit_c": 1.5, "b1": 1.3, "folate_dfe": 1.3}
 
@@ -36,6 +40,31 @@ RISK_PCT_LIMIT_KEYS = {
     "la_pct_e": ("n6_pct_energy_min", "n6_pct_energy"),
     "n3_pufa_pct_e": ("n3_pct_energy_min", "n3_pct_energy"),
 }
+
+
+def check_milp_solution(res, A2, lb2, ub2, integrality, bounds):
+    """校验 MILP 返回解的可行性；超时但有可行 incumbent(status=1) 时也可接受并标注未证明最优。"""
+    info = {"status": int(getattr(res, "status", -1)),
+            "proven_optimal": bool(getattr(res, "success", False)),
+            "mip_gap": float(getattr(res, "mip_gap", 0.0) or 0.0),
+            "message": str(getattr(res, "message", ""))}
+    if res.x is None or res.status not in (0, 1):
+        return False, info
+    x = np.asarray(res.x, dtype=float)
+    if not np.all(np.isfinite(x)):
+        return False, info
+    act = A2 @ x
+    tol = 1e-5
+    fin_l, fin_u = np.isfinite(lb2), np.isfinite(ub2)
+    lo_v = (float(np.min((act[fin_l] - lb2[fin_l]) / np.maximum(1.0, np.abs(lb2[fin_l]))))
+            if np.any(fin_l) else 0.0)
+    hi_v = (float(np.min((ub2[fin_u] - act[fin_u]) / np.maximum(1.0, np.abs(ub2[fin_u]))))
+            if np.any(fin_u) else 0.0)
+    int_v = (float(np.max(np.abs(x - np.round(x))[integrality == 1]))
+             if np.any(integrality == 1) else 0.0)
+    bnd_v = max(float(np.max(bounds.lb - x)), float(np.max(x - bounds.ub)))
+    ok = bool(lo_v >= -tol and hi_v >= -tol and int_v <= 1e-4 and bnd_v <= 1e-5)
+    return ok, info
 
 
 class DietModel:
@@ -106,10 +135,11 @@ class DietModel:
                                         cur_lo if lo is None else lo,
                                         cur_hi if hi is None else hi)
         self._row_formulas = {}  # name -> fn(V)，V(key) 返回每克食物或每份补剂的复合营养向量
+        self.last_solve_info = {}
         self._build_rows()
 
-    def _row(self, key, coef=None):
-        return self.nut.get(key, np.zeros(self.n)) if coef is None else coef
+    def _row(self, key):
+        return self.nut.get(key, np.zeros(self.n))
 
     def _food_compound_vec(self, key):
         """食物侧复合营养向量（每克食物），供约束公式与补剂模型复用。"""
@@ -231,24 +261,27 @@ class DietModel:
         ub = np.array([row[3] for row in self.rows])
         return A, lb, ub
 
-    def solve_lp(self, cost_multiplier=None, fixed_k=None):
-        """连续优化：min cost。可附加成本上限或品种数限制（后者用 MILP）。"""
+    def solve_lp(self):
+        """连续优化：min cost。"""
         A, lb, ub = self.matrix()
-        if fixed_k is None:
-            ub_rows, lb_rows = np.isfinite(ub), np.isfinite(lb)
-            A_ub = np.vstack([A[ub_rows], -A[lb_rows]])
-            b_ub = np.concatenate([ub[ub_rows], -lb[lb_rows]])
-            res = linprog(self.cost_g, A_ub=A_ub, b_ub=b_ub,
-                          bounds=list(zip(np.zeros(self.n), self.cap)),
-                          method="highs")
-            if not res.success:
-                return None
-            return res.x, res.fun
-        else:
-            return self.solve_milp(max_k=fixed_k)
+        ub_rows, lb_rows = np.isfinite(ub), np.isfinite(lb)
+        A_ub = np.vstack([A[ub_rows], -A[lb_rows]])
+        b_ub = np.concatenate([ub[ub_rows], -lb[lb_rows]])
+        res = linprog(self.cost_g, A_ub=A_ub, b_ub=b_ub,
+                      bounds=list(zip(np.zeros(self.n), self.cap)),
+                      method="highs")
+        if not res.success:
+            return None
+        return res.x, float(res.fun)
 
-    def solve_milp(self, max_k=None, exact_k=None, cost_ub=None, min_cost_weight=0.0):
-        """混合整数优化：x_i <= cap_i * y_i, sum(y_i) <= max_k, min (cost + w * sum y)."""
+    def solve_milp(self, max_k=None, exact_k=None, cost_ub=None, min_cost_weight=0.0,
+                   minimize_count=False, time_limit=120):
+        """混合整数优化：x_i <= cap_i*y_i, min_q_i*y_i <= x_i, sum(y) <= max_k。
+
+        - minimize_count=True：目标改为最小化品种数 sum(y)（常配合 cost_ub 使用）。
+        - 返回值均为 (食物克数向量, 实际日食物成本)，不混入 min_cost_weight 惩罚项。
+        - 结果记录在 self.last_solve_info（含 proven_optimal / mip_gap / k_bought）。
+        """
         A, lb, ub = self.matrix()
         # 2n 变量: [x, y]
         A2 = lil_matrix((len(self.rows) + 2 * self.n + 1, 2 * self.n))
@@ -268,18 +301,28 @@ class DietModel:
         if cost_ub is not None:
             row = lil_matrix((1, 2 * self.n))
             row[0, :self.n] = self.cost_g
-            A2 = __import__("scipy").sparse.vstack([A2, row]).tolil()
+            A2 = sp_vstack([A2, row]).tolil()
             lb2 = np.append(lb2, -np.inf)
             ub2 = np.append(ub2, cost_ub)
-        c = np.concatenate([self.cost_g, np.full(self.n, min_cost_weight)])
+        if minimize_count:
+            c = np.concatenate([np.zeros(self.n), np.ones(self.n)])
+        else:
+            c = np.concatenate([self.cost_g, np.full(self.n, min_cost_weight)])
         integrality = np.concatenate([np.zeros(self.n), np.ones(self.n)])
         bounds = Bounds(np.zeros(2 * self.n), np.concatenate([self.cap, np.ones(self.n)]))
         res = milp(c=c, integrality=integrality, bounds=bounds,
                    constraints=LinearConstraint(A2.tocsr(), lb2, ub2),
-                   options={"time_limit": 120})
-        if not res.success:
+                   options={"time_limit": time_limit})
+        ok, info = check_milp_solution(res, A2.tocsr(), lb2, ub2, integrality, bounds)
+        self.last_solve_info = info
+        if not ok:
             return None
-        return res.x[:self.n], res.fun
+        if not info["proven_optimal"]:
+            print(f"WARN: MILP 未证明全局最优（mip_gap={info['mip_gap']:.4f}）：{info['message']}",
+                  file=sys.stderr)
+        x = res.x[:self.n]
+        info["k_bought"] = int(np.sum(np.round(res.x[self.n:])))
+        return x, float(np.dot(self.cost_g, x))
 
     def risk_status(self, x):
         """核查供能比、升糖指标与有害/限制成分实际摄入量（兼容子类 n+m 列向量）。"""
@@ -296,7 +339,7 @@ class DietModel:
         out["avg_gi"] = round(100.0 * gl / ca, 2) if ca > 0 else 0.0
         out["refined_carb_pct_e"] = round(4.0 * ref_carb / e * 100, 2) if e > 0 else 0.0
         out["epa_dha"] = round(float(np.dot(self._compound_vec("epa_dha"), x)), 3)
-        for k in ("cholesterol", "added_sugars", "alcohol", "b6"):
+        for k in ("cholesterol", "added_sugars", "alcohol", "b6", "retinol"):
             out[k] = round(float(np.dot(self._compound_vec(k), x)), 3)
         return out
 
@@ -315,7 +358,7 @@ class DietModel:
             print(f"{name:<24}{g:>9.1f}{cost:>9.3f}{f['price_kg']:>13.2f}")
         print("\n关键营养素达成率（需求/上限，%）：")
         show = ["energy_kcal", "protein", "fiber", "la", "ala", "epa_dha", "vit_a_rae",
-                "retinol", "vit_d", "vit_e", "vit_k", "b1", "b2", "niacin", "b6",
+                "vit_d", "vit_e", "vit_k", "b1", "b2", "niacin", "b6",
                 "folate_dfe", "b12", "choline", "vit_c", "ca", "p", "k", "na", "mg",
                 "fe", "i", "zn", "se", "cu", "mn"]
         for k in show:
@@ -346,7 +389,8 @@ class DietModel:
         print("风险成分、供能比与升糖压力核查：")
         chol_extra = (f"≤{self.cholesterol_limit_mg:.0f} mg" if self.cholesterol_limit_mg is not None
                       else "未设硬上限（DRIs 2023 一般成人无 UL；高血脂情景可设 300mg）")
-        print(f"  胆固醇 {risk['cholesterol']:.1f} mg / {chol_extra}")
+        print(f"  胆固醇 {risk['cholesterol']:.1f} mg / {chol_extra}, "
+              f"预成形视黄醇 {risk['retinol']:.1f} µg / ≤{DATA['ul']['retinol']:.0f} µg")
         sp = self.risk_pct_spec
         lo_hi = lambda n: f"{sp[n][2]:g}~{sp[n][3]:g}%E"
         print(f"  蛋白质 {risk['protein_pct_e']:.1f}%E / {lo_hi('protein_pct_e')}, "
@@ -398,18 +442,20 @@ def main():
         if k == 5 or k == 7 or k == 9:
             m.report(xk, f"K={k} 最低成本方案")
 
-    # 在最低成本 5% 容差内的最少品种
+    # 在最低成本给定容差内的最少品种（显式最小化 sum(y)，而非默认成本目标）
+    cost_tolerance_min_k = []
     for tol in (0.02, 0.05, 0.10):
-        sol = m.solve_milp(cost_ub=c_min * (1 + tol))
+        sol = m.solve_milp(cost_ub=c_min * (1 + tol), minimize_count=True)
         if sol:
             x, c = sol
-            k = sum(1 for v in x if v > 0.05)
+            k = m.last_solve_info["k_bought"]
+            cost_tolerance_min_k.append({"tolerance": tol, "k": k, "cost_day": round(c, 4)})
             print(f"\n成本 <= min*(1+{tol:.0%}) 时的最少品种 K={k}, 成本 {c:.4f} 元/日")
             m.report(x, f"成本+{tol:.0%}容差内最少品种方案")
 
     out = {"profile": args.profile, "n_foods_catalog": m.n,
            "cost_min_day": round(c_min, 4), "lp_optimum": res_all,
-           "frontier": frontier}
+           "frontier": frontier, "cost_tolerance_min_k": cost_tolerance_min_k}
     (ROOT / args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
