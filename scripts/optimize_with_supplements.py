@@ -19,7 +19,7 @@ from scipy.optimize import linprog, milp, LinearConstraint, Bounds
 from scipy.sparse import lil_matrix, vstack as sp_vstack
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from optimize import DietModel, DATA, ROOT, RISK_PCT_ROWS
+from optimize import DietModel, DATA, ROOT
 
 SUPS = json.loads((ROOT / "data/supplements.json").read_text(encoding="utf-8"))
 MAX_INTERVAL_DAYS = 7  # 最稀疏：每 7 天才吃 1 份补剂
@@ -30,7 +30,7 @@ class SupplementDietModel(DietModel):
     # 即「食物/f + 补剂 ≥ 需求」；UL 同一行也按有效摄入口径计算。
     def __init__(self, profile="male_30_49", require_epa_dha=True, require_eaa=True,
                  cooking_buffer=True, supplement_ids=None, price_variant="baseline",
-                 cholesterol_limit_mg=None, iodine_baseline_ug=30.0):
+                 cholesterol_limit_mg=None, iodine_baseline_ug=30.0, **diet_kwargs):
         all_sups = SUPS["supplements"]
         if supplement_ids is None:
             self.sups = list(all_sups)
@@ -49,39 +49,28 @@ class SupplementDietModel(DietModel):
         super().__init__(profile=profile, require_epa_dha=require_epa_dha,
                          require_eaa=require_eaa, cholesterol_limit_mg=cholesterol_limit_mg,
                          iodine_baseline_ug=iodine_baseline_ug,
-                         cooking_buffer=cooking_buffer)
+                         cooking_buffer=cooking_buffer, **diet_kwargs)
 
     def _sup_vec(self, name):
-        if name.startswith("risk:"):
-            body = name[5:]
-            if body in RISK_PCT_ROWS or body.endswith("_min"):
-                is_min = body.endswith("_min")
-                base = body[:-4] if is_min else body
-                key, kcal_per_g, lo, hi = RISK_PCT_ROWS[base]
-                pct = lo if is_min else hi
-                return (kcal_per_g * self._sup_compound(key)
-                        - pct / 100.0 * self.sup_nut.get("energy_kcal", np.zeros(self.m)))
-            if body == "epa_dha_max":
-                return (self.sup_nut.get("epa", np.zeros(self.m))
-                        + self.sup_nut.get("dha", np.zeros(self.m)))
-            key = "b6" if body == "b6_ul" else body
-            return self.sup_nut.get(key, np.zeros(self.m))
-        if name.startswith("UL:"):
-            key = name[3:]
-        elif name.startswith("EAA:") or name.startswith("group:"):
+        """无公式行（如 group:）的兜底补剂列；普通营养/上限行均走 _row_formulas。"""
+        if name.startswith("group:"):
             return np.zeros(self.m)
-        elif name == "epa_dha":
-            return self.sup_nut.get("epa", np.zeros(self.m)) + self.sup_nut.get("dha", np.zeros(self.m))
-        else:
-            key = name
-        return self.sup_nut.get(key, np.zeros(self.m))
+        if name.startswith("UL:"):
+            return self.sup_nut.get(name[3:], np.zeros(self.m))
+        return self.sup_nut.get(name, np.zeros(self.m))
 
     def _sup_compound(self, key):
+        """补剂侧复合营养向量（每剂），与 DietModel._food_compound_vec 键一一对应。"""
+        z = np.zeros(self.m)
         if key == "n3_pufa":
-            return (self.sup_nut.get("ala", np.zeros(self.m))
-                    + self.sup_nut.get("epa", np.zeros(self.m))
-                    + self.sup_nut.get("dha", np.zeros(self.m)))
-        return self.sup_nut.get(key, np.zeros(self.m))
+            return self._sup_compound("ala") + self._sup_compound("epa") + self._sup_compound("dha")
+        if key in ("epa_dha",):
+            return self.sup_nut.get("epa", z) + self.sup_nut.get("dha", z)
+        if key == "carb_avail":
+            return np.maximum(self.sup_nut.get("carb", z) - self.sup_nut.get("fiber", z), 0.0)
+        if key in ("glycemic_load", "refined_carb_avail"):
+            return z  # 现有补剂均不含精制碳水/可利用碳水（仅胶囊油脂能量）
+        return self.sup_nut.get(key, z)
 
     def _compound_vec(self, key):
         return np.concatenate([super()._compound_vec(key), self._sup_compound(key)])
@@ -91,7 +80,8 @@ class SupplementDietModel(DietModel):
         A, lb, ub = self.matrix()
         S = np.zeros((len(self.rows), self.m))
         for r_i, (name, *_) in enumerate(self.rows):
-            S[r_i] = self._sup_vec(name)
+            fn = self._row_formulas.get(name)
+            S[r_i] = fn(self._sup_compound) if fn is not None else self._sup_vec(name)
         A_full = np.hstack([A, S])
         return A_full, lb, ub
 
@@ -200,21 +190,6 @@ class SupplementDietModel(DietModel):
             return None
         return res.x[:N], res.fun
 
-    def risk_status(self, x):
-        A, _, _ = self.matrix_full()
-        def vec(key):
-            return np.concatenate([self._row(key), self.sup_nut.get(key, np.zeros(self.m))])
-        e = float(np.dot(vec("energy_kcal"), x))
-        out = {}
-        for name, (key, kcal_per_g, _, _) in RISK_PCT_ROWS.items():
-            v = float(np.dot(self._compound_vec(key), x))
-            out[key] = round(v, 3)
-            out[name] = round(v * kcal_per_g / e * 100, 2) if e > 0 else 0.0
-        out["epa_dha"] = round(float(np.dot(vec("epa") + vec("dha"), x)), 3)
-        for k in ("cholesterol", "added_sugars", "alcohol", "b6"):
-            out[k] = round(float(np.dot(vec(k), x)), 3)
-        return out
-
     @classmethod
     def dose_schedule(cls, d, max_doses=None, max_interval_days=MAX_INTERVAL_DAYS):
         """把日均剂量反解为「每 k 天 p 份」(1≤k≤max_interval_days)，优先最简分数。"""
@@ -286,23 +261,7 @@ class SupplementDietModel(DietModel):
                 else:
                     extra = f" / UL {ul:.0f}" if ul is not None else ""
                 print(f"  {k:<14}{intakes[k]:>9.2f}  需求 {req:>7.2f} ({pct:>5.1f}%){extra}")
-            rl = DATA["risk_limits"]
-            print("风险成分与供能比核查：")
-            if self.cholesterol_limit_mg is not None:
-                chol_extra = f"≤{self.cholesterol_limit_mg:.0f} mg"
-            else:
-                chol_extra = "未设硬上限（DRIs 2023 一般成人无 UL；高血脂情景可设 300mg）"
-            print(f"  胆固醇 {risk['cholesterol']:.1f} mg / {chol_extra}")
-            print(f"  蛋白质 {risk['protein_pct_e']:.1f}%E / 10~20%E, "
-                  f"碳水 {risk['carb_pct_e']:.1f}%E / 50~65%E, "
-                  f"总脂肪 {risk['fat']:.1f} g ({risk['fat_pct_e']:.1f}%E) / 20~{rl['fat_pct_energy']:.0f}%E")
-            print(f"  饱和脂肪 {risk['sfa']:.1f} g ({risk['sfa_pct_e']:.1f}%E) / <{rl['sfa_pct_energy']:.0f}%E, "
-                  f"反式脂肪 {risk['trans']:.2f} g ({risk['trans_pct_e']:.2f}%E) / <{rl['trans_pct_energy']:.0f}%E")
-            print(f"  n-6 {risk['la_pct_e']:.2f}%E / 2.5~{rl['n6_pct_energy']:.0f}%E, "
-                  f"n-3 {risk['n3_pufa_pct_e']:.2f}%E / 0.5~{rl['n3_pct_energy']:.0f}%E, "
-                  f"EPA+DHA {risk['epa_dha']:.2f} g / ≤{rl['epa_dha_g_day_max']:.0f}, "
-                  f"B6 {risk['b6']:.1f} mg / ≤{rl['b6_ul_mg']:.0f}")
-            print(f"  食物总重 {info['total_food_g']:.1f} g / ≤{rl['max_food_g_day']:.0f} g（补剂不计入）")
+            self._print_risk_summary(risk, info["total_food_g"])
         return info
 
 

@@ -10,6 +10,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 CHINA = json.loads((ROOT / "data/china_food_raw.json").read_text(encoding="utf-8"))
+GI_DATA = json.loads((ROOT / "data/glycemic_index.json").read_text(encoding="utf-8"))
 SR = ROOT / "data/usda/sr_legacy/FoodData_Central_sr_legacy_food_csv_2018-04"
 
 # ---------- 1. 解析 USDA SR Legacy ----------
@@ -315,6 +316,14 @@ for name, price, src, cid, uid, cap in EXTRA_FOODS:
     foods.append({"name": name, "group": "extra", "price_kg": round(price, 4),
                   "source": src, "china_id": cid, "usda_id": uid, "cap_g": cap})
 
+gi_foods = GI_DATA["foods"]
+food_names = {f["name"] for f in foods}
+if food_names - set(gi_foods):
+    raise ValueError(f"以下食物缺少 GI/tags 数据，请先在 data/glycemic_index.json 补充：{sorted(food_names - set(gi_foods))}")
+for f in foods:
+    f["gi"] = gi_foods[f["name"]]["gi"]
+    f["tags"] = list(gi_foods[f["name"]]["tags"])
+
 usda_desc = dict(zip(usda_food["fdc_id"], usda_food["description"]))
 
 for f in foods:
@@ -504,7 +513,8 @@ data_quality = {
 }
 
 out = {"foods": foods, "requirements": REQUIREMENTS, "ul": UL, "eaa_pattern": EAA_PATTERN,
-       "risk_limits": RISK_LIMITS, "data_quality": data_quality,
+       "risk_limits": RISK_LIMITS, "glycemic_limits": GI_DATA["limits"],
+       "data_quality": data_quality,
        "notes": {"oil_density_kg_per_l": 0.92, "soysauce_density_kg_per_l": 1.15,
                  "iodized_salt_mg_kg": 25, "cooking_retention_iodine": 0.8,
                  "carotene_to_rae_divisor": 12}}

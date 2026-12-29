@@ -31,6 +31,8 @@ LABEL = {
     "risk:carb_pct_e": "碳水≤65%E", "risk:carb_pct_e_min": "碳水≥50%E",
     "risk:epa_dha_max": "EPA+DHA≤2g",
     "risk:b6_ul": "B6≤60mg", "risk:added_sugars": "添加糖(上限)",
+    "risk:gl_max": "日升糖负荷GL(上限)", "risk:avg_gi_max": "平均膳食GI(上限)",
+    "risk:refined_carb_pct_e": "精制碳水供能比(上限)",
     "energy_kcal": "能量", "protein": "蛋白质", "fiber": "膳食纤维",
     "la": "亚油酸", "ala": "α-亚麻酸", "epa_dha": "EPA+DHA",
     "vit_a_rae": "维生素A", "vit_d": "维生素D", "vit_e": "维生素E",
@@ -80,7 +82,9 @@ def main():
     for idx, (name, _, l, u) in enumerate(m.rows):
         if name.startswith(("UL:", "group:", "EAA:")):
             continue
-        unit = "%E" if "_pct_e" in name else UNITS.get(name, "")
+        unit = ("%E" if "_pct_e" in name else
+                "GL" if name == "risk:gl_max" else
+                "GI" if name == "risk:avg_gi_max" else UNITS.get(name, ""))
         save_lb = None
         if np.isfinite(l):
             lb = lb0.copy(); lb[idx] = -np.inf

@@ -28,6 +28,9 @@ def summarize(m, x, include_intakes=False):
         "carb_pct_e": risk.get("carb_pct_e"),
         "fat_pct_e": risk.get("fat_pct_e"),
         "cholesterol_mg": risk.get("cholesterol"),
+        "gl": risk.get("gl"),
+        "avg_gi": risk.get("avg_gi"),
+        "refined_carb_pct_e": risk.get("refined_carb_pct_e"),
     }
     if include_intakes:
         out["intakes"] = {k: round(float(np.dot(v, x)), 3)
@@ -42,8 +45,12 @@ def make_buffered(**kw):
 
 
 scenarios = [
-    ("男性30-49 基准(能量=EER+全AMDR+无胆固醇硬上限)", dict(profile="male_30_49")),
-    ("女性30-49 基准(能量=EER+全AMDR+无胆固醇硬上限)", dict(profile="female_30_49")),
+    ("男性30-49 基准(含升糖护栏+EER+全AMDR)", dict(profile="male_30_49")),
+    ("女性30-49 基准(含升糖护栏+EER+全AMDR)", dict(profile="female_30_49")),
+    ("男性：关闭升糖护栏(旧基准对照)", dict(profile="male_30_49", glycemic_guardrails=False)),
+    ("男性：糖尿病严格控糖情景(GL≤100,GI≤55,精制≤5%E,碳水45-60%,胆固醇≤300)",
+     dict(profile="male_30_49", gl_max=100.0, avg_gi_max=55.0, refined_carb_pct_e_max=5.0,
+          amdr_overrides={"carb_pct_e": (45.0, 60.0)}, cholesterol_limit_mg=300)),
     ("男性：旧设定能量上限2500(其余已修订)", dict(profile="male_30_49", max_energy=2500)),
     ("男性：高心血管风险情景 胆固醇≤300mg", dict(profile="male_30_49", cholesterol_limit_mg=300)),
     ("男性：不强制 EPA+DHA(AMDR为范围)", dict(profile="male_30_49", require_epa_dha=False)),
@@ -68,9 +75,9 @@ for label, kw in scenarios:
         continue
     x, c = lp
     info = summarize(m, x)
-    print(f"{label:<46} {c:>7.3f} 元/日  E={info['energy_kcal']:>6.1f}  "
+    print(f"{label[:40]:<40} {c:>7.3f} 元/日  E={info['energy_kcal']:>6.1f}  "
           f"P/C/F={info['protein_pct_e']:.1f}/{info['carb_pct_e']:.1f}/{info['fat_pct_e']:.1f}%E  "
-          f"chol={info['cholesterol_mg']:.0f}mg  {len(info['items']):>2}种")
+          f"chol={info['cholesterol_mg']:.0f}mg  GL={info['gl']:.0f} GI={info['avg_gi']:.1f}  {len(info['items']):>2}种")
     results[label] = info
 
 # 烹饪损失缓冲（仅食物；补剂场景另见 optimize_with_supplements.py）

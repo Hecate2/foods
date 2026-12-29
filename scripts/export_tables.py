@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 D = json.loads((ROOT / "data/dataset.json").read_text(encoding="utf-8"))
-meta_cols = ["name", "group", "price_kg_market", "edible_pct", "price_kg", "cap_g",
+meta_cols = ["name", "group", "gi", "tags", "price_kg_market", "edible_pct", "price_kg", "cap_g",
              "china_id", "usda_id", "usda_proxy_id", "usda_fallback_id",
              "proxy_filled_nutrients", "fallback_filled_nutrients",
              "eaa_median_ratio_imputed", "missing_nutrients_zero", "source"]

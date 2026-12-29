@@ -26,13 +26,25 @@ RISK_PCT_ROWS = {
     "la_pct_e": ("la", 9.0, 2.5, 9.0),
     "n3_pufa_pct_e": ("n3_pufa", 9.0, 0.5, 2.0),
 }
+# RISK_PCT_ROWS 各上下界对应的 DATA["risk_limits"] 键（使 dataset.json 中的配置真实生效）
+RISK_PCT_LIMIT_KEYS = {
+    "protein_pct_e": ("protein_pct_energy_min", "protein_pct_energy_max"),
+    "carb_pct_e": ("carb_pct_energy_min", "carb_pct_energy_max"),
+    "fat_pct_e": ("fat_pct_energy_min", "fat_pct_energy"),
+    "sfa_pct_e": (None, "sfa_pct_energy"),
+    "trans_pct_e": (None, "trans_pct_energy"),
+    "la_pct_e": ("n6_pct_energy_min", "n6_pct_energy"),
+    "n3_pufa_pct_e": ("n3_pct_energy_min", "n3_pct_energy"),
+}
 
 
 class DietModel:
     def __init__(self, profile="male_30_49", require_epa_dha=True, require_eaa=True,
                  min_energy=None, max_energy=None, food_filter=None,
                  cholesterol_limit_mg=None, iodine_baseline_ug=30.0,
-                 cooking_buffer=False):
+                 cooking_buffer=False, glycemic_guardrails=True,
+                 gl_max=None, avg_gi_max=None, refined_carb_pct_e_max=None,
+                 amdr_overrides=None):
         self.foods = [f for f in DATA["foods"] if (food_filter is None or food_filter(f))]
         self.n = len(self.foods)
         self.req = dict(DATA["requirements"][profile])
@@ -62,57 +74,95 @@ class DietModel:
         keys = DATA["foods"][0]["nutrients"].keys() if DATA["foods"] else []
         self.nut = {k: np.array([f["nutrients"].get(k, 0.0) / 100.0 for f in self.foods])
                     for k in keys}
+        # 升糖压力护栏参数（依据 data/glycemic_index.json limits，见 GLYCEMIC 说明）
+        gly_lim = DATA.get("glycemic_limits", {})
+        self.glycemic_guardrails = bool(glycemic_guardrails)
+        self.gl_max = float(gly_lim.get("gl_max_day", 150.0) if gl_max is None else gl_max)
+        self.avg_gi_max = float(gly_lim.get("avg_gi_max", 55.0) if avg_gi_max is None else avg_gi_max)
+        self.refined_carb_pct_e_max = float(
+            gly_lim.get("refined_carb_pct_e_max", 15.0)
+            if refined_carb_pct_e_max is None else refined_carb_pct_e_max)
+        missing_gi_default = float(gly_lim.get("default_missing_gi", 100.0))
+        carb_vec = self.nut.get("carb_avail", self._row("carb") - self._row("fiber"))
+        self.gi = np.array([
+            float(f["gi"]) if f.get("gi") is not None
+            else (missing_gi_default if carb_vec[i] > 0 else 0.0)
+            for i, f in enumerate(self.foods)], dtype=float)
+        self.refined_mask = np.array(
+            [1.0 if "refined_grain" in f.get("tags", []) else 0.0 for f in self.foods])
+        # 供能比规格（实例级）：优先取 risk_limits，再叠加 amdr_overrides 情景覆盖
+        rl = DATA.get("risk_limits", {})
+        self.risk_pct_spec = {}
+        for name, (key, kcal_per_g, lo, hi) in RISK_PCT_ROWS.items():
+            lo_key, hi_key = RISK_PCT_LIMIT_KEYS[name]
+            if lo_key and lo_key in rl:
+                lo = rl[lo_key]
+            if hi_key and hi_key in rl:
+                hi = rl[hi_key]
+            self.risk_pct_spec[name] = (key, kcal_per_g, lo, hi)
+        for name, (lo, hi) in (amdr_overrides or {}).items():
+            key, kcal_per_g, cur_lo, cur_hi = self.risk_pct_spec[name]
+            self.risk_pct_spec[name] = (key, kcal_per_g,
+                                        cur_lo if lo is None else lo,
+                                        cur_hi if hi is None else hi)
+        self._row_formulas = {}  # name -> fn(V)，V(key) 返回每克食物或每份补剂的复合营养向量
         self._build_rows()
 
     def _row(self, key, coef=None):
         return self.nut.get(key, np.zeros(self.n)) if coef is None else coef
 
     def _food_compound_vec(self, key):
-        """供能比约束中的食物侧复合营养向量（n-3 PUFA = ALA + EPA + DHA）。"""
+        """食物侧复合营养向量（每克食物），供约束公式与补剂模型复用。"""
         if key == "n3_pufa":
             return self._row("ala") + self._row("epa") + self._row("dha")
+        if key == "epa_dha":
+            return self._row("epa") + self._row("dha")
         if key == "carb_avail" and "carb_avail" not in self.nut:
-            return self._row("carb") - self._row("fiber")
+            return np.maximum(self._row("carb") - self._row("fiber"), 0.0)
+        if key == "glycemic_load":
+            return (self.gi / 100.0) * self._food_compound_vec("carb_avail")
+        if key == "refined_carb_avail":
+            return self.refined_mask * self._food_compound_vec("carb_avail")
         return self._row(key)
 
     _compound_vec = _food_compound_vec
 
+    def _add_row(self, name, fn, lb, ub):
+        self._row_formulas[name] = fn
+        self.rows.append((name, fn(self._food_compound_vec), lb, ub))
+
     def _build_rows(self):
-        self.rows = []  # (name, vec, lb, ub)
+        self.rows = []  # (name, vec, lb, ub)；公式另存于 _row_formulas 供补剂列复用
+        self._row_formulas = {}
         r = self.req
         ul = DATA["ul"]
         for key, lb in r.items():
             if key in ("mo", "biotin"):  # 无系统食物成分数据；生物素亦可由肠道菌群合成
                 continue
-            if key == "epa_dha":
-                if not self.require_epa_dha:
-                    continue
-                vec = self._row("epa") + self._row("dha")
-            elif key == "i":
-                vec = self._row("i")
-                # 上海疾控：日常饮食（未逐一建模食物+饮水）约提供25~50µg碘，保守取30µg
-                lb = max(0.0, lb - self.iodine_baseline_ug)
-            else:
-                vec = self._row(key)
+            if key == "epa_dha" and not self.require_epa_dha:
+                continue
             ub = ul.get(key, np.inf)
             if key == "energy_kcal":
                 ub = self.max_energy
             if key == "na":
                 ub = ul["na"]  # PI-NCD ≤2000mg
-            self.rows.append((key, vec, lb, ub))
+            elif key == "i":
+                # 上海疾控：日常饮食（未逐一建模食物+饮水）约提供25~50µg碘，保守取30µg
+                lb = max(0.0, lb - self.iodine_baseline_ug)
+            self._add_row(key, lambda V, k=key: V(k), lb, ub)
         # UL 单独约束（视黄醇、维生素D/E/C等）
         for key, ub in ul.items():
             if key in self.req or key == "na":
                 continue
             vec = self._row(key)
             if np.any(vec > 0):
-                self.rows.append(("UL:" + key, vec, -np.inf, ub))
+                self._add_row("UL:" + key, lambda V, k=key: V(k), -np.inf, ub)
         # 必需氨基酸 (mg/g 蛋白 × RNI蛋白 → g/day)
         if self.require_eaa:
             for aa, mg_per_g in DATA["eaa_pattern"].items():
-                self.rows.append(("EAA:" + aa, self._row(aa),
-                                  mg_per_g * r["protein"] / 1000.0, np.inf))
-        # 分组上限
+                self._add_row("EAA:" + aa, lambda V, k=aa: V(k),
+                              mg_per_g * r["protein"] / 1000.0, np.inf)
+        # 分组上限（补剂列在这些行上恒为 0，故 fn 传 None 走兜底）
         oil_idx = [i for i, f in enumerate(self.foods)
                    if "油" in f["name"] and "油菜" not in f["name"]]
         veg_idx = [i for i, f in enumerate(self.foods)
@@ -136,29 +186,40 @@ class DietModel:
         # 常见有害/限制成分上限（DRIs 2023 AMDR、膳食指南；见 data/dataset.json risk_limits）
         rl = DATA.get("risk_limits", {})
         if rl:
-            for name, (key, kcal_per_g, lo, hi) in RISK_PCT_ROWS.items():
-                base = kcal_per_g * self._food_compound_vec(key)
+            for name, (key, kcal_per_g, lo, hi) in self.risk_pct_spec.items():
                 if hi is not None:
-                    self.rows.append((f"risk:{name}",
-                                      base - (hi / 100.0) * self._row("energy_kcal"),
-                                      -np.inf, 0.0))
+                    self._add_row(
+                        f"risk:{name}",
+                        lambda V, k=key, kc=kcal_per_g, p=hi: kc * V(k) - (p / 100.0) * V("energy_kcal"),
+                        -np.inf, 0.0)
                 if lo is not None:
-                    self.rows.append((f"risk:{name}_min",
-                                      base - (lo / 100.0) * self._row("energy_kcal"),
-                                      0.0, np.inf))
+                    self._add_row(
+                        f"risk:{name}_min",
+                        lambda V, k=key, kc=kcal_per_g, p=lo: kc * V(k) - (p / 100.0) * V("energy_kcal"),
+                        0.0, np.inf)
             # 膳食胆固醇：DRIs 2023 对一般成人未设 UL；默认不设硬上限，
             # 仅当显式传入 cholesterol_limit_mg（如高心血管风险情景 300mg）时启用。
             if self.cholesterol_limit_mg is not None and "cholesterol" in self.nut:
-                self.rows.append(("risk:cholesterol", self._row("cholesterol"),
-                                  -np.inf, float(self.cholesterol_limit_mg)))
-            self.rows.append(("risk:epa_dha_max", self._row("epa") + self._row("dha"),
-                              -np.inf, rl["epa_dha_g_day_max"]))
-            self.rows.append(("risk:b6_ul", self._row("b6"), -np.inf, rl["b6_ul_mg"]))
+                self._add_row("risk:cholesterol", lambda V: V("cholesterol"),
+                              -np.inf, float(self.cholesterol_limit_mg))
+            self._add_row("risk:epa_dha_max", lambda V: V("epa_dha"),
+                          -np.inf, rl["epa_dha_g_day_max"])
+            self._add_row("risk:b6_ul", lambda V: V("b6"), -np.inf, rl["b6_ul_mg"])
             if "added_sugars" in self.nut:
-                self.rows.append(("risk:added_sugars", self._row("added_sugars"),
-                                  -np.inf, rl["added_sugars_g_day"]))
-        # 烹饪损失缓冲只折减食物列：食物有效摄入 = 食物营养 / f，
-        # 需求/UL 不放大，从而同一行可同时兼容补剂列（补剂不折减）。
+                self._add_row("risk:added_sugars", lambda V: V("added_sugars"),
+                              -np.inf, rl["added_sugars_g_day"])
+        # 升糖压力护栏（预防糖尿病；对食物克数均为线性，补剂无可利用碳水故只贡献分母能量项）
+        if self.glycemic_guardrails:
+            self._add_row("risk:gl_max", lambda V: V("glycemic_load"), -np.inf, self.gl_max)
+            self._add_row("risk:avg_gi_max",
+                          lambda V: V("glycemic_load") - (self.avg_gi_max / 100.0) * V("carb_avail"),
+                          -np.inf, 0.0)
+            self._add_row("risk:refined_carb_pct_e",
+                          lambda V: 4.0 * V("refined_carb_avail")
+                          - (self.refined_carb_pct_e_max / 100.0) * V("energy_kcal"),
+                          -np.inf, 0.0)
+        # 烹饪损失缓冲只折减食物列（self.rows 中的 vec）：需求/UL 不放大；
+        # _row_formulas 保持未折减公式，供 SupplementDietModel 计算不折减的补剂列。
         if getattr(self, "cooking_buffer", False):
             for idx, (name, vec, lb, ub) in enumerate(self.rows):
                 if name in COOKING_FACTORS:
@@ -221,16 +282,22 @@ class DietModel:
         return res.x[:self.n], res.fun
 
     def risk_status(self, x):
-        """核查供能比、有害/限制成分实际摄入量。"""
-        e = float(np.dot(self._row("energy_kcal"), x))
+        """核查供能比、升糖指标与有害/限制成分实际摄入量（兼容子类 n+m 列向量）。"""
+        e = float(np.dot(self._compound_vec("energy_kcal"), x))
         out = {}
-        for name, (key, kcal_per_g, _, _) in RISK_PCT_ROWS.items():
+        for name, (key, kcal_per_g, _, _) in self.risk_pct_spec.items():
             v = float(np.dot(self._compound_vec(key), x))
             out[key] = round(v, 3)
             out[name] = round(v * kcal_per_g / e * 100, 2) if e > 0 else 0.0
-        out["epa_dha"] = round(float(np.dot(self._row("epa") + self._row("dha"), x)), 3)
+        gl = float(np.dot(self._compound_vec("glycemic_load"), x))
+        ca = float(np.dot(self._compound_vec("carb_avail"), x))
+        ref_carb = float(np.dot(self._compound_vec("refined_carb_avail"), x))
+        out["gl"] = round(gl, 2)
+        out["avg_gi"] = round(100.0 * gl / ca, 2) if ca > 0 else 0.0
+        out["refined_carb_pct_e"] = round(4.0 * ref_carb / e * 100, 2) if e > 0 else 0.0
+        out["epa_dha"] = round(float(np.dot(self._compound_vec("epa_dha"), x)), 3)
         for k in ("cholesterol", "added_sugars", "alcohol", "b6"):
-            out[k] = round(float(np.dot(self._row(k), x)), 3)
+            out[k] = round(float(np.dot(self._compound_vec(k), x)), 3)
         return out
 
     def report(self, x, title=""):
@@ -267,29 +334,36 @@ class DietModel:
         for aa, val in eaa.items():
             need = DATA["eaa_pattern"][aa] * self.req["protein"]
             print(f"  {aa:<9}{val:>8.0f} / {need:>7.0f}  ({val/need*100:>5.1f}%)")
-        print("风险成分与供能比核查：")
-        if self.cholesterol_limit_mg is not None:
-            chol_extra = f"≤{self.cholesterol_limit_mg:.0f} mg"
-        else:
-            chol_extra = "未设硬上限（DRIs 2023 一般成人无 UL；高血脂情景可设 300mg）"
-        print(f"  胆固醇 {risk['cholesterol']:.1f} mg / {chol_extra}")
-        print(f"  蛋白质 {risk['protein_pct_e']:.1f}%E / 10~20%E, "
-              f"碳水 {risk['carb_pct_e']:.1f}%E / 50~65%E, "
-              f"总脂肪 {risk['fat']:.1f} g ({risk['fat_pct_e']:.1f}%E) / 20~{DATA['risk_limits']['fat_pct_energy']:.0f}%E")
-        print(f"  饱和脂肪 {risk['sfa']:.1f} g ({risk['sfa_pct_e']:.1f}%E) / <{DATA['risk_limits']['sfa_pct_energy']:.0f}%E")
-        print(f"  反式脂肪 {risk['trans']:.2f} g ({risk['trans_pct_e']:.2f}%E) / <{DATA['risk_limits']['trans_pct_energy']:.0f}%E")
-        print(f"  n-6(亚油酸) {risk['la_pct_e']:.2f}%E / 2.5~{DATA['risk_limits']['n6_pct_energy']:.0f}%E, "
-              f"n-3(ALA+EPA+DHA) {risk['n3_pufa_pct_e']:.2f}%E / 0.5~{DATA['risk_limits']['n3_pct_energy']:.0f}%E")
-        print(f"  EPA+DHA {risk['epa_dha']:.2f} g / ≤{DATA['risk_limits']['epa_dha_g_day_max']:.0f}, "
-              f"B6 {risk['b6']:.1f} mg / ≤{DATA['risk_limits']['b6_ul_mg']:.0f}, "
-              f"添加糖 {risk['added_sugars']:.1f} g / ≤{DATA['risk_limits']['added_sugars_g_day']:.0f}, 酒精 {risk['alcohol']:.1f} g")
         total_g = float(np.sum(x))
-        print(f"  食物总重 {total_g:.1f} g / ≤{DATA['risk_limits']['max_food_g_day']:.0f} g（补剂不计入）")
+        self._print_risk_summary(risk, total_g)
         return {"cost_day": total, "n_foods": len(chosen), "total_food_g": round(total_g, 2),
                 "items": [{"name": n, "g": round(g, 2), "cost": round(c, 4)} for n, g, c in chosen],
                 "intakes": {k: round(v, 3) for k, v in intakes.items()},
                 "eaa": {k: round(v, 1) for k, v in eaa.items()},
                 "risk": risk}
+
+    def _print_risk_summary(self, risk, food_total_g):
+        print("风险成分、供能比与升糖压力核查：")
+        chol_extra = (f"≤{self.cholesterol_limit_mg:.0f} mg" if self.cholesterol_limit_mg is not None
+                      else "未设硬上限（DRIs 2023 一般成人无 UL；高血脂情景可设 300mg）")
+        print(f"  胆固醇 {risk['cholesterol']:.1f} mg / {chol_extra}")
+        sp = self.risk_pct_spec
+        lo_hi = lambda n: f"{sp[n][2]:g}~{sp[n][3]:g}%E"
+        print(f"  蛋白质 {risk['protein_pct_e']:.1f}%E / {lo_hi('protein_pct_e')}, "
+              f"碳水 {risk['carb_pct_e']:.1f}%E / {lo_hi('carb_pct_e')}, "
+              f"总脂肪 {risk['fat']:.1f} g ({risk['fat_pct_e']:.1f}%E) / {lo_hi('fat_pct_e')}")
+        print(f"  饱和脂肪 {risk['sfa']:.1f} g ({risk['sfa_pct_e']:.1f}%E) / <{sp['sfa_pct_e'][3]:g}%E")
+        print(f"  反式脂肪 {risk['trans']:.2f} g ({risk['trans_pct_e']:.2f}%E) / <{sp['trans_pct_e'][3]:g}%E")
+        print(f"  n-6(亚油酸) {risk['la_pct_e']:.2f}%E / {lo_hi('la_pct_e')}, "
+              f"n-3(ALA+EPA+DHA) {risk['n3_pufa_pct_e']:.2f}%E / {lo_hi('n3_pufa_pct_e')}")
+        g_note = (f"GL≤{self.gl_max:.0f}, 平均GI≤{self.avg_gi_max:.0f}, 精制碳水≤{self.refined_carb_pct_e_max:.0f}%E"
+                  if self.glycemic_guardrails else "未启用升糖护栏（仅监测）")
+        print(f"  升糖压力：日 GL {risk['gl']:.1f}，平均 GI {risk['avg_gi']:.1f}，"
+              f"精制谷物碳水 {risk['refined_carb_pct_e']:.1f}%E [{g_note}]")
+        print(f"  EPA+DHA {risk['epa_dha']:.2f} g / ≤{DATA['risk_limits']['epa_dha_g_day_max']:.0f}, "
+              f"B6 {risk['b6']:.1f} mg / ≤{DATA['risk_limits']['b6_ul_mg']:.0f}, "
+              f"添加糖 {risk['added_sugars']:.1f} g / ≤{DATA['risk_limits']['added_sugars_g_day']:.0f}, 酒精 {risk['alcohol']:.1f} g")
+        print(f"  食物总重 {food_total_g:.1f} g / ≤{DATA['risk_limits']['max_food_g_day']:.0f} g（补剂不计入）")
 
 
 def main():
