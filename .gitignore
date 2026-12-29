@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Generated outputs (scripts regenerate these from tracked source data)
+results*.json
+scenarios.json
+output_*.txt
+data/dataset.json
+data/food_catalog.csv
+data/dris_requirements.csv
+data/recommended_min.json
+data/vitd_external.json
+data/nutrient_bottlenecks.json
+data/supplement_optimum.json

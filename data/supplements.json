@@ -1,0 +1,100 @@
+{
+  "as_of": "2026-12-29",
+  "currency": "CNY",
+  "unit_note": "nutrients_per_dose 的单位与 data/dataset.json 的 nutrients 一致（µg/mg/g），但按每剂直接给出，不再除以 100；例如 vit_d=25 表示每粒 25 µg。",
+  "schedule_note": "max_interval_days 限制补剂最长服用周期：水溶性维生素C/B1 需每日服用（k=1），脂溶性或组织储存型可放宽到 7 天。补剂能量按所含油脂折算并计入总能量。",
+  "price_note": "价格取上海可稳定购买渠道的公开零售参考价（京东自营/京东大药房/天猫国际官方直营/什么值得买公开记录），按瓶价÷粒数折算单剂成本；促销价单列于 price_variants，基准模型不用促销价。",
+  "supplements": [
+    {
+      "id": "vit_d3",
+      "name": "维生素D3 1000IU(25µg)软胶囊",
+      "brand_spec": "Nature Made 天维美 D3 1000IU 650粒 ¥201.9（基准）；Jamieson 100片 ¥89 / Nature Made 100片 ¥119（常规小包装）；Kirkland 360粒 ¥55.57（促销）",
+      "dose_label": "粒/日",
+      "cost_per_dose": 0.3106,
+      "price_variants": {"regular_small_pack": 0.89, "baseline_bulk": 0.3106, "promo_bulk": 0.1544},
+      "max_doses": 2,
+      "max_interval_days": 7,
+      "nutrients_per_dose": {"vit_d": 25.0, "fat": 0.5, "energy_kcal": 4.5},
+      "source": "京东自营 Nature Made 650粒 ¥201.9；dir.jd.com Jamieson 1000IU×100 ¥89；smzdm.com Kirkland 1000IU×360 ¥55.57 / ¥47.6",
+      "warning": "2粒=50µg=成人UL上限；不叠加高剂量D3。膳食补充剂非药品。"
+    },
+    {
+      "id": "vit_c_100",
+      "name": "维生素C片 100mg",
+      "brand_spec": "维福佳 维C片 100mg×100片 ¥3.8（国药准字 OTC）",
+      "dose_label": "片/日",
+      "cost_per_dose": 0.038,
+      "price_variants": {"baseline": 0.038, "alt": 0.045},
+      "max_doses": 10,
+      "max_interval_days": 1,
+      "nutrients_per_dose": {"vit_c": 100.0},
+      "source": "京东 维福佳维C片 100mg×100 ¥3.8；恒健 ¥4.5；东北制药 ¥4.9–6.6",
+      "warning": "成人UL 2000mg/d；长期大剂量（>1g/d）可能致腹泻/草酸盐风险，模型上限10片=1000mg。"
+    },
+    {
+      "id": "iodine_k",
+      "name": "碘钾片（碘36µg+钾300mg）",
+      "brand_spec": "西知堂 碘钾片 100片 ¥28.2（特殊膳食食品，每片碘36µg、钾300mg，每日最多4片）",
+      "dose_label": "片/日",
+      "cost_per_dose": 0.282,
+      "price_variants": {"baseline": 0.282},
+      "max_doses": 4,
+      "max_interval_days": 7,
+      "nutrients_per_dose": {"i": 36.0, "k": 300.0},
+      "source": "dir.jd.com/wiki/jd-geo-detail-xi-zhi-tang-dian-jia-pian-100-pian-v1（¥28.2，碘36µg/片，钾300mg/片，最多每日4片）",
+      "warning": "每日最多4片=碘144µg（<UL 600µg）+钾1200mg；甲状腺疾病/自身免疫性甲状腺炎患者补碘须遵医嘱。该品为运动营养/特殊膳食食品而非药品，购买时核对标签成分。"
+    },
+    {
+      "id": "selenium_50",
+      "name": "硒酵母片 50µg",
+      "brand_spec": "西维尔 硒酵母片 50µg×60片 ¥31（国药准字H10940161，OTC，成人一次1–2片）",
+      "dose_label": "片/日",
+      "cost_per_dose": 0.5167,
+      "price_variants": {"baseline": 0.5167, "jd_self_operated": 0.6167},
+      "max_doses": 2,
+      "max_interval_days": 7,
+      "nutrients_per_dose": {"se": 50.0},
+      "source": "dir.jd.com 西维尔硒酵母片 50µg×60 ¥31（京东大药房）/ ¥37（京东自营）",
+      "warning": "成人UL 400µg/d；模型按说明书上限2片=100µg，不得与其他含硒补充剂叠加。"
+    },
+    {
+      "id": "vit_e_100",
+      "name": "天然维生素E软胶囊 100mg",
+      "brand_spec": "星鲨 天然型维生素E 100mg×60粒×3盒 ¥34（¥18.8–29.4/60粒单盒，OTC）",
+      "dose_label": "粒/日",
+      "cost_per_dose": 0.1889,
+      "price_variants": {"baseline_3box": 0.1889, "single_box": 0.3133, "natural_single": 0.49},
+      "max_doses": 3,
+      "max_interval_days": 7,
+      "nutrients_per_dose": {"vit_e": 100.0, "fat": 0.5, "energy_kcal": 4.5},
+      "source": "dir.jd.com 星鲨维E 100mg×60 ¥18.8 / ¥19.9 / 天然型 ¥29.4；3盒装 ¥34",
+      "warning": "100mg≈100mg α-TE（天然D-α生育酚）；UL 700mg/d；说明书每日2–3粒，抗凝药/避孕药相互作用需咨询医生。"
+    },
+    {
+      "id": "vit_b1_10",
+      "name": "维生素B1片 10mg",
+      "brand_spec": "维福佳 维生素B1片 10mg×100片 ¥3.8（国药准字H42020611，OTC）",
+      "dose_label": "片/日",
+      "cost_per_dose": 0.038,
+      "price_variants": {"baseline": 0.038, "alt": 0.059},
+      "max_doses": 3,
+      "max_interval_days": 1,
+      "nutrients_per_dose": {"b1": 10.0},
+      "source": "dir.jd.com 维福佳B1 10mg×100 ¥3.8 / ¥4.2；恒健 ¥5.9",
+      "warning": "说明书成人一次1片、一日3次；B1无UL，但不宜超说明书剂量长期服用。"
+    },
+    {
+      "id": "fish_oil",
+      "name": "深海鱼油软胶囊（EPA180mg+DHA120mg）",
+      "brand_spec": "华北制药 维灵牌 深海鱼油 1000mg×100粒×3瓶 ¥151.8（每粒 EPA180mg、DHA120mg，每日1次2粒）",
+      "dose_label": "粒/日",
+      "cost_per_dose": 0.506,
+      "price_variants": {"baseline_3pack": 0.506},
+      "max_doses": 2,
+      "max_interval_days": 7,
+      "nutrients_per_dose": {"epa": 0.18, "dha": 0.12, "fat": 1.0, "energy_kcal": 9.0, "cholesterol": 0.5},
+      "source": "dir.jd.com/wiki/jd-geo-detail-hua-bei-zhi-yao-shen-hai-yu-you-v1（¥151.8/300粒，EPA180mg+DHA120mg/粒，卫食健字(1998)第413号）",
+      "warning": "2粒=EPA+DHA 0.60g；本品含少量维生素E已忽略；出血倾向/抗凝治疗/孕期哺乳期不适宜。"
+    }
+  ]
+}
