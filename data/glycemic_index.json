@@ -1,0 +1,445 @@
+{
+ "scale": "glucose=100",
+ "source_note": "参考国际血糖指数表与常见 GI 共识值（Atkinson et al., Diabetes Care 2008；悉尼大学 GI 数据库）；中国食物按类别与常见烹饪状态近似，非实验室实测。低GI定义：平均膳食GI≤55。",
+ "constraint_note": "升糖负荷 GL = GI × 可利用碳水(g) / 100；每日 GL 上限 150 为预防性护栏，非 DRIs 法定 UL。",
+ "foods": {
+  "粳米": {
+   "gi": 83,
+   "tags": [
+    "refined_grain"
+   ]
+  },
+  "面粉(富强粉)": {
+   "gi": 85,
+   "tags": [
+    "refined_grain"
+   ]
+  },
+  "切面(湿面条)": {
+   "gi": 55,
+   "tags": [
+    "refined_grain"
+   ]
+  },
+  "花生油": {
+   "gi": 0,
+   "tags": [
+    "oil"
+   ]
+  },
+  "大豆油": {
+   "gi": 0,
+   "tags": [
+    "oil"
+   ]
+  },
+  "猪肉(瘦)": {
+   "gi": 0,
+   "tags": [
+    "meat"
+   ]
+  },
+  "牛肉(瘦)": {
+   "gi": 0,
+   "tags": [
+    "meat"
+   ]
+  },
+  "羊肉(瘦)": {
+   "gi": 0,
+   "tags": [
+    "meat"
+   ]
+  },
+  "鸡肉(均值)": {
+   "gi": 0,
+   "tags": [
+    "meat"
+   ]
+  },
+  "鸡蛋": {
+   "gi": 0,
+   "tags": [
+    "egg"
+   ]
+  },
+  "带鱼": {
+   "gi": 0,
+   "tags": [
+    "fish"
+   ]
+  },
+  "草鱼": {
+   "gi": 0,
+   "tags": [
+    "fish"
+   ]
+  },
+  "鳙鱼(花鲢)": {
+   "gi": 0,
+   "tags": [
+    "fish"
+   ]
+  },
+  "鲫鱼": {
+   "gi": 0,
+   "tags": [
+    "fish"
+   ]
+  },
+  "青菜(小白菜)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "鸡毛菜(小白菜苗)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "杭白菜(小白菜)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "卷心菜(甘蓝)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "菠菜": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "芹菜": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "生菜": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "韭菜": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "苋菜": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "蕹菜(空心菜)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "草头(苜蓿)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "大白菜": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "黄瓜": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "西红柿(番茄)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "土豆(马铃薯)": {
+   "gi": 66,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "茄子": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "刀豆(四季豆)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "白萝卜": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "冬瓜": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "胡萝卜(红)": {
+   "gi": 16,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "青椒(甜椒)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "尖椒(青辣椒)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "花菜(菜花)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "莴苣(莴笋)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "豇豆": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "茭白": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "鲜香菇": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "鲜蘑菇": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "蒜苔": {
+   "gi": 30,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "生姜": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "大蒜头": {
+   "gi": 30,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "洋葱": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "西兰花": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "西葫芦": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "橙子": {
+   "gi": 43,
+   "tags": [
+    "fruit"
+   ]
+  },
+  "苹果": {
+   "gi": 36,
+   "tags": [
+    "fruit"
+   ]
+  },
+  "香蕉": {
+   "gi": 51,
+   "tags": [
+    "fruit"
+   ]
+  },
+  "梨": {
+   "gi": 36,
+   "tags": [
+    "fruit"
+   ]
+  },
+  "西瓜": {
+   "gi": 72,
+   "tags": [
+    "fruit"
+   ]
+  },
+  "葡萄": {
+   "gi": 53,
+   "tags": [
+    "fruit"
+   ]
+  },
+  "北豆腐(老豆腐/卤水)": {
+   "gi": 15,
+   "tags": [
+    "legume"
+   ]
+  },
+  "内酯豆腐": {
+   "gi": 15,
+   "tags": [
+    "legume"
+   ]
+  },
+  "黄豆(干)": {
+   "gi": 16,
+   "tags": [
+    "legume"
+   ]
+  },
+  "猪肝": {
+   "gi": 0,
+   "tags": [
+    "meat"
+   ]
+  },
+  "加碘食用盐": {
+   "gi": 0,
+   "tags": [
+    "condiment"
+   ]
+  },
+  "酿造生抽酱油": {
+   "gi": 15,
+   "tags": [
+    "condiment"
+   ]
+  },
+  "纯燕麦片": {
+   "gi": 55,
+   "tags": [
+    "whole_grain"
+   ]
+  },
+  "荞麦(干)": {
+   "gi": 54,
+   "tags": [
+    "whole_grain"
+   ]
+  },
+  "小米(干)": {
+   "gi": 71,
+   "tags": [
+    "whole_grain"
+   ]
+  },
+  "花生仁(生)": {
+   "gi": 14,
+   "tags": [
+    "nut"
+   ]
+  },
+  "番薯(红薯)": {
+   "gi": 63,
+   "tags": [
+    "whole_grain"
+   ]
+  },
+  "玉米(鲜)": {
+   "gi": 52,
+   "tags": [
+    "whole_grain"
+   ]
+  },
+  "菜籽油": {
+   "gi": 0,
+   "tags": [
+    "oil"
+   ]
+  },
+  "亚麻籽油(冷榨)": {
+   "gi": 0,
+   "tags": [
+    "oil"
+   ]
+  },
+  "纯牛奶(光明)": {
+   "gi": 27,
+   "tags": [
+    "dairy"
+   ]
+  },
+  "芝麻酱": {
+   "gi": 10,
+   "tags": [
+    "nut"
+   ]
+  },
+  "干海带": {
+   "gi": 17,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "紫菜(干)": {
+   "gi": 15,
+   "tags": [
+    "vegetable"
+   ]
+  },
+  "酵母(干)": {
+   "gi": 15,
+   "tags": [
+    "other"
+   ]
+  }
+ }
+}

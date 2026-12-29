@@ -31,7 +31,7 @@ python3 -m venv .venv && .venv/bin/pip install pandas scipy
 .venv/bin/python scripts/optimize_with_supplements.py
 ```
 
-生成的 JSON/CSV/TXT 结果不纳入版本控制，可随时重跑复现。输入数据：`data/china_food_raw.json`、`data/usda/sr_legacy/`、`data/sh_prices_20261229.csv`、`data/supplements.json`。
+生成的 JSON/CSV/TXT 结果不纳入版本控制，可随时重跑复现。输入数据：`data/china_food_raw.json`、`data/usda/sr_legacy/`、`data/sh_prices_20261229.csv`、`data/supplements.json`、`data/glycemic_index.json`。
 
 ## 当前基准结果（男性 30–49，自动生成可复现）
 
