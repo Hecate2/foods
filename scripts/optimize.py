@@ -293,7 +293,7 @@ class DietModel:
             if "added_sugars" in self.nut:
                 self._add_row("risk:added_sugars", lambda V: V("added_sugars"),
                               -np.inf, rl["added_sugars_g_day"])
-        # 升糖压力护栏（预防糖尿病；对食物克数均为线性，补剂无可利用碳水故只贡献分母能量项）
+        # 升糖压力护栏（预防糖尿病；GL 与平均 GI 对食物和含碳水补剂均线性，精制谷物项仅食物）
         if self.glycemic_guardrails:
             self._add_row("risk:gl_max", lambda V: V("glycemic_load"), -np.inf, self.gl_max)
             self._add_row("risk:avg_gi_max",
@@ -386,7 +386,8 @@ class DietModel:
             lb2 = np.append(lb2, -np.inf)
             ub2 = np.append(ub2, cost_ub)
         if minimize_count:
-            c = np.concatenate([np.zeros(self.n), np.ones(self.n)])
+            tie_w = min_cost_weight if min_cost_weight > 0 else 1e-4
+            c = np.concatenate([self.cost_g * tie_w, np.ones(self.n)])
         else:
             c = np.concatenate([self.cost_g, np.full(self.n, min_cost_weight)])
         integrality = np.concatenate([np.zeros(self.n), np.ones(self.n)])
@@ -424,7 +425,7 @@ class DietModel:
             out[k] = round(float(np.dot(self._compound_vec(k), x)), 3)
         return out
 
-    def report(self, x, title=""):
+    def report(self, x, title="", verbose=True):
         intakes = {k: float(np.dot(vec, x)) for k, vec, _, _ in self.rows
                    if not k.startswith(("UL:", "group:", "EAA:", "risk:"))}
         eaa = {aa: float(np.dot(self._row(aa), x)) * 1000 for aa in self.data["eaa_pattern"]}
@@ -432,6 +433,16 @@ class DietModel:
         risk = self.risk_status(x)
         chosen = [(self.foods[i]["name"], x[i], self.cost_g[i] * x[i])
                   for i in range(self.n) if x[i] > 0.05]
+        total_g = float(np.sum(x))
+        if verbose:
+            self._print_report_body(title, total, chosen, intakes, eaa, risk, total_g)
+        return {"cost_day": total, "n_foods": len(chosen), "total_food_g": round(total_g, 2),
+                "items": [{"name": n, "g": round(g, 2), "cost": round(c, 4)} for n, g, c in chosen],
+                "intakes": {k: round(v, 3) for k, v in intakes.items()},
+                "eaa": {k: round(v, 1) for k, v in eaa.items()},
+                "risk": risk}
+
+    def _print_report_body(self, title, total, chosen, intakes, eaa, risk, total_g):
         print(f"\n=== {title} | 日成本 {total:.3f} 元 | 月成本 {total*30:.2f} 元 | 品种 {len(chosen)} ===")
         print(f"{'食物':<24}{'克/日':>9}{'元/日':>9}{'元/kg可食部':>13}")
         for name, g, cost in sorted(chosen, key=lambda t: -t[2]):
@@ -455,13 +466,7 @@ class DietModel:
         for aa, val in eaa.items():
             need = self.data["eaa_pattern"][aa] * self.req["protein"]
             print(f"  {aa:<9}{val:>8.0f} / {need:>7.0f}  ({val/need*100:>5.1f}%)")
-        total_g = float(np.sum(x))
         self._print_risk_summary(risk, total_g)
-        return {"cost_day": total, "n_foods": len(chosen), "total_food_g": round(total_g, 2),
-                "items": [{"name": n, "g": round(g, 2), "cost": round(c, 4)} for n, g, c in chosen],
-                "intakes": {k: round(v, 3) for k, v in intakes.items()},
-                "eaa": {k: round(v, 1) for k, v in eaa.items()},
-                "risk": risk}
 
     def _print_risk_summary(self, risk, food_total_g):
         print("风险成分、供能比与升糖压力核查：")

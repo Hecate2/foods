@@ -1,0 +1,24 @@
+{
+  "name": "diabetes_female",
+  "description": "糖尿病女性（30–49岁 DRIs 参考）严格控糖，开放食物+全部补剂（含安素TP）",
+  "base": "female_30_49",
+  "use_supplements": true,
+  "cooking_buffer": true,
+  "amdr_overrides": {
+    "carb_pct_e": [45, 60],
+    "protein_pct_e": [15, 20]
+  },
+  "glycemic": {
+    "enabled": true,
+    "gl_max": 100.0,
+    "avg_gi_max": 55.0,
+    "refined_carb_pct_e_max": 5.0
+  },
+  "cholesterol_limit_mg": 300,
+  "group_limits": [
+    {"name": "group:veg_min", "tags": ["vegetable"], "min_g": 400},
+    {"name": "group:fruit_max", "tags": ["fruit"], "max_g": 200},
+    {"name": "group:oil_max", "tags": ["oil"], "max_g": 30}
+  ],
+  "notes": "与 diabetes_male 相同的严格控糖规则（碳水45~60%E、蛋白15~20%E、GL≤100、平均GI≤55、精制谷物≤5%E、胆固醇≤300mg、蔬菜≥400g、水果≤200g、烹调油≤30g），但采用女性 DRIs 2023 需求（能量 EER 1700kcal/d 固定、蛋白 RNI 55g、铁 RNI 18mg、维A RNI 660µgRAE、胆碱 AI 380mg 等），食物维C/B1/叶酸计烹调损失缓冲。默认开放全部 8 种补剂（含安素TP）。妊娠期/哺乳期糖尿病或妊娠糖尿病不适用本能量与非妊娠 DRIs（需另建 profile 并遵医嘱）；安素 TP 非糖尿病专用配方，含蔗糖与麦芽糊精（说明书写明『严重糖代谢异常的患者慎用』，孕期前3个月/计划怀孕者每日不得超过1罐400g），其 GL、碳水、添加糖均已计入模型约束，但饮用与否和用量须结合个体血糖监测与医生建议。模型只约束全天总量与平均 GI，实际执行须三餐/加餐定时定量，胰岛素或促泌剂用药者防低血糖。"
+}

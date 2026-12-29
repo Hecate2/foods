@@ -54,6 +54,13 @@ class SupplementDietModel(DietModel):
                     nut_keys.append(k)
         self.sup_nut = {k: np.array([s["nutrients_per_dose"].get(k, 0.0) for s in self.sups])
                         for k in nut_keys}
+        data_ref = dataset if dataset is not None else DATA
+        missing_gi = float(data_ref.get("glycemic_limits", {}).get("default_missing_gi", 100.0))
+        sup_ca = np.maximum(self.sup_nut.get("carb", np.zeros(self.m))
+                            - self.sup_nut.get("fiber", np.zeros(self.m)), 0.0)
+        self.sup_gi = np.array([
+            float(s["gi"]) if s.get("gi") is not None else (missing_gi if sup_ca[j] > 0 else 0.0)
+            for j, s in enumerate(self.sups)], dtype=float)
         super().__init__(profile=profile, require_epa_dha=require_epa_dha,
                          require_eaa=require_eaa, cholesterol_limit_mg=cholesterol_limit_mg,
                          iodine_baseline_ug=iodine_baseline_ug, dataset=dataset,
@@ -68,8 +75,11 @@ class SupplementDietModel(DietModel):
             vec = self.sup_nut.get("epa", z) + self.sup_nut.get("dha", z)
         elif key == "carb_avail":
             vec = np.maximum(self.sup_nut.get("carb", z) - self.sup_nut.get("fiber", z), 0.0)
-        elif key in ("glycemic_load", "refined_carb_avail", "__weight_g__"):
-            vec = z  # 现有补剂不含可利用碳水，且不计入食物重量
+        elif key == "glycemic_load":
+            vec = (self.sup_gi / 100.0) * np.maximum(
+                self.sup_nut.get("carb", z) - self.sup_nut.get("fiber", z), 0.0)
+        elif key in ("refined_carb_avail", "__weight_g__"):
+            vec = z  # 补剂不计入精制谷物碳水项与食物总重量，但计入 GL/平均GI/碳水AMDR
         else:
             vec = self.sup_nut.get(key, z)
         if absorb and key in self.abs_sup:
@@ -107,100 +117,95 @@ class SupplementDietModel(DietModel):
                    max_interval_days=MAX_INTERVAL_DAYS, minimize_count=False, time_limit=180):
         """混合整数优化：食物最低实用量 + 补剂有理数剂量（周期 k≤max_interval_days）。
 
-        返回 (食物克+补剂日均份向量, 实际日总成本)；minimize_count=True 时最小化总品种数。
+        返回 (食物克+补剂日均份向量, 实际日总成本)；minimize_count=True 时最小化总品种数
+        （并以极微小成本权重 1e-4 打破平局，不牺牲品种数最优性）。
+        性能处理：只为 eff_k=min(K, max_interval_days_j)>1 的补剂建 w/p 周期变量；
+        eff_k=1（需每日服用）的补剂直接把连续变量 s_j 声明为整数并链接 z_j，省去冗余整数变量。
         """
         A, lb, ub = self.matrix_full()
         n, m = self.n, self.m
-        N = n + m                 # 连续变量 [x(食物克), s(补剂日均份)]
+        N = n + m                 # 变量 [x(食物克), s(补剂日均份)]
         Y0, Z0 = N, N + n         # y, z 二值
         K = max_interval_days     # 周期上限（天）
-        W0 = Z0 + m               # w_{j,k} 二值：是否选周期 k
-        P0 = W0 + m * K           # p_{j,k} 整数：周期 k 内吃几份
-        NV = P0 + m * K
-        R_NUT = len(self.rows)
-        R_XCAP, R_XMIN = R_NUT, R_NUT + N
-        R_SDEF = R_XMIN + n
-        R_WZ = R_SDEF + m
-        R_PHI = R_WZ + m
-        R_PLO = R_PHI + m * K
-        R_KSUM = R_PLO + m * K
-        n_rows = R_KSUM + 1
+        eff_ks = [min(K, int(self.max_interval_days[j])) for j in range(m)]
+        multi_js = [j for j in range(m) if eff_ks[j] > 1]
+        pairs = [(j, k) for j in multi_js for k in range(1, eff_ks[j] + 1)]
+        npairs = len(pairs)
+        W0 = Z0 + m
+        P0 = W0 + npairs
+        NV = P0 + npairs
 
-        A2 = lil_matrix((n_rows, NV))
-        lb2 = np.full(n_rows, -np.inf)
-        ub2 = np.full(n_rows, np.inf)
-        for r_i in range(R_NUT):
-            A2[r_i, :N] = A[r_i]
-        lb2[:R_NUT], ub2[:R_NUT] = lb, ub
+        # 逐行构建，避免为 k>eff_k 的无效变量预留行
+        rows_lil = []
+        row_lb, row_ub = [], []
 
+        def add_row(entries, lo=-np.inf, hi=np.inf):
+            rows_lil.append(entries)
+            row_lb.append(lo)
+            row_ub.append(hi)
+
+        for r_i in range(len(self.rows)):
+            add_row([(i, A[r_i, i]) for i in np.nonzero(A[r_i])[0]], lb[r_i], ub[r_i])
         cap_all = np.concatenate([self.cap, self.max_doses])
         for i in range(N):
-            A2[R_XCAP + i, i] = 1.0
-            A2[R_XCAP + i, Y0 + i if i < n else Z0 + i - n] = -cap_all[i]
-            ub2[R_XCAP + i] = 0.0
+            add_row([(i, 1.0), (Y0 + i if i < n else Z0 + i - n, -cap_all[i])], -np.inf, 0.0)
         for i in range(n):
-            A2[R_XMIN + i, i] = 1.0
-            A2[R_XMIN + i, Y0 + i] = -self.min_q[i]
-            lb2[R_XMIN + i] = 0.0
+            add_row([(i, 1.0), (Y0 + i, -self.min_q[i])], 0.0, np.inf)
 
-        w_idx = lambda j, k: W0 + j * K + (k - 1)
-        p_idx = lambda j, k: P0 + j * K + (k - 1)
-        # 每种补剂允许的最大服用周期：水溶性 B1/维C 限制为每日（k=1），
-        # 脂溶性/组织储存型可放宽到每周（见 supplements.json max_interval_days）。
-        M = np.zeros((m, K), dtype=float)
-        w_ub = np.zeros((m, K), dtype=float)
+        pair_idx = {pair: idx for idx, pair in enumerate(pairs)}
         for j in range(m):
-            eff_k = min(K, int(self.max_interval_days[j]))
-            for k in range(1, K + 1):
-                if k <= eff_k:
-                    M[j, k - 1] = np.floor(self.max_doses[j] * k)
-                    w_ub[j, k - 1] = 1.0
-        for j in range(m):
-            for k in range(1, K + 1):
-                A2[R_SDEF + j, p_idx(j, k)] = 1.0 / k
-                A2[R_WZ + j, w_idx(j, k)] = 1.0
-                row = j * K + (k - 1)
-                A2[R_PHI + row, p_idx(j, k)] = 1.0
-                A2[R_PHI + row, w_idx(j, k)] = -M[j, k - 1]
-                ub2[R_PHI + row] = 0.0      # p_{j,k} ≤ M_{j,k}·w_{j,k}
-                A2[R_PLO + row, p_idx(j, k)] = 1.0
-                A2[R_PLO + row, w_idx(j, k)] = -1.0
-                lb2[R_PLO + row] = 0.0      # p_{j,k} ≥ w_{j,k}（选中则至少 1 份）
-            A2[R_SDEF + j, n + j] = -1.0
-            lb2[R_SDEF + j] = ub2[R_SDEF + j] = 0.0  # s_j = Σ_k p_{j,k}/k
-            A2[R_WZ + j, Z0 + j] = -1.0
-            lb2[R_WZ + j] = ub2[R_WZ + j] = 0.0      # Σ_k w_{j,k} = z_j
+            if eff_ks[j] == 1:
+                # s_j 直接为整数：z_j=0 -> s_j=0；z_j=1 -> 1 ≤ s_j ≤ max_doses_j
+                add_row([(n + j, 1.0), (Z0 + j, -self.max_doses[j])], -np.inf, 0.0)
+                add_row([(n + j, 1.0), (Z0 + j, -1.0)], 0.0, np.inf)
+            else:
+                # s_j = Σ_k p_{j,k}/k；Σ_k w_{j,k} = z_j
+                sdef = [(P0 + pair_idx[(j, k)], 1.0 / k) for k in range(1, eff_ks[j] + 1)]
+                sdef.append((n + j, -1.0))
+                add_row(sdef, 0.0, 0.0)
+                wz = [(W0 + pair_idx[(j, k)], 1.0) for k in range(1, eff_ks[j] + 1)]
+                wz.append((Z0 + j, -1.0))
+                add_row(wz, 0.0, 0.0)
+        for (j, k), idx in pair_idx.items():
+            m_cap = np.floor(self.max_doses[j] * k)
+            add_row([(P0 + idx, 1.0), (W0 + idx, -m_cap)], -np.inf, 0.0)
+            add_row([(P0 + idx, 1.0), (W0 + idx, -1.0)], 0.0, np.inf)
 
-        A2[R_KSUM, Y0:Y0 + n] = 1.0
-        A2[R_KSUM, Z0:Z0 + m] = 1.0
-        ub2[R_KSUM] = np.inf if max_k is None else max_k
-        if exact_k is not None:
-            lb2[R_KSUM] = ub2[R_KSUM] = exact_k
+        add_row([(Y0 + i, 1.0) for i in range(n)] + [(Z0 + j, 1.0) for j in range(m)],
+                exact_k if exact_k is not None else -np.inf,
+                exact_k if exact_k is not None else (np.inf if max_k is None else max_k))
         if cost_ub is not None:
-            row = lil_matrix((1, NV))
-            row[0, :N] = np.concatenate([self.cost_g, self.dose_cost])
-            A2 = sp_vstack([A2, row]).tolil()
-            lb2 = np.append(lb2, -np.inf)
-            ub2 = np.append(ub2, cost_ub)
+            add_row([(i, c) for i, c in enumerate(np.concatenate([self.cost_g, self.dose_cost])) if c],
+                    -np.inf, cost_ub)
 
+        n_rows = len(rows_lil)
+        A2 = lil_matrix((n_rows, NV))
+        for r_i, entries in enumerate(rows_lil):
+            for col, val in entries:
+                A2[r_i, col] = val
+        lb2 = np.array(row_lb)
+        ub2 = np.array(row_ub)
+
+        cost_vec = np.concatenate([self.cost_g, self.dose_cost])
         if minimize_count:
-            c = np.concatenate([np.zeros(N), np.ones(n + m), np.zeros(2 * m * K)])
+            # 极小平局成本权重：1 元/日 = 1e-4 个品种，绝不改变最小品种数本身
+            tie_w = min_cost_weight if min_cost_weight > 0 else 1e-4
+            c = np.concatenate([cost_vec * tie_w, np.ones(n + m), np.zeros(2 * npairs)])
         else:
-            c = np.concatenate([self.cost_g, self.dose_cost,
-                                np.full(n + m, min_cost_weight), np.zeros(2 * m * K)])
-        integrality = np.concatenate([np.zeros(N), np.ones(NV - N)])
-        ub_all = np.concatenate([cap_all, np.ones(n + m),
-                                 w_ub.reshape(-1), M.reshape(-1)])
+            c = np.concatenate([cost_vec, np.full(n + m, min_cost_weight), np.zeros(2 * npairs)])
+        s_integrality = np.array([1.0 if eff_ks[j] == 1 else 0.0 for j in range(m)])
+        integrality = np.concatenate([np.zeros(n), s_integrality, np.ones(n + m + 2 * npairs)])
+        ub_all = np.concatenate([
+            cap_all, np.ones(n + m),
+            np.ones(npairs),
+            np.array([np.floor(self.max_doses[j] * k) for j, k in pairs])])
         bounds = Bounds(np.zeros(NV), ub_all)
-        res = milp(c=c, integrality=integrality, bounds=bounds,
-                   constraints=LinearConstraint(A2.tocsr(), lb2, ub2),
-                   options={"time_limit": time_limit})
         A2_csr = A2.tocsr()
+        res = milp(c=c, integrality=integrality, bounds=bounds,
+                   constraints=LinearConstraint(A2_csr, lb2, ub2),
+                   options={"time_limit": time_limit})
         ok, info = check_milp_solution(res, A2_csr, lb2, ub2, integrality, bounds)
         self.last_solve_info = info
-        self._last_milp = (A2_csr, lb2, ub2, bounds, res, {"N": N, "Y0": Y0, "Z0": Z0,
-                                                           "W0": W0, "P0": P0, "K": K,
-                                                           "R_SDEF": R_SDEF, "R_WZ": R_WZ})
         if not ok:
             return None
         if not info["proven_optimal"]:
@@ -208,7 +213,7 @@ class SupplementDietModel(DietModel):
                   file=sys.stderr)
         x = res.x[:N]
         info["k_bought"] = int(np.sum(np.round(res.x[Y0:Z0 + m])))
-        return x, float(np.dot(np.concatenate([self.cost_g, self.dose_cost]), x))
+        return x, float(np.dot(cost_vec, x))
 
     @classmethod
     def dose_schedule(cls, d, max_doses=None, max_interval_days=MAX_INTERVAL_DAYS):

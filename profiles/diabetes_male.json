@@ -1,0 +1,24 @@
+{
+  "name": "diabetes_male",
+  "description": "糖尿病男性（30–49岁 DRIs 参考）严格控糖，开放食物+全部补剂（含安素TP）",
+  "base": "male_30_49",
+  "use_supplements": true,
+  "cooking_buffer": true,
+  "amdr_overrides": {
+    "carb_pct_e": [45, 60],
+    "protein_pct_e": [15, 20]
+  },
+  "glycemic": {
+    "enabled": true,
+    "gl_max": 100.0,
+    "avg_gi_max": 55.0,
+    "refined_carb_pct_e_max": 5.0
+  },
+  "cholesterol_limit_mg": 300,
+  "group_limits": [
+    {"name": "group:veg_min", "tags": ["vegetable"], "min_g": 400},
+    {"name": "group:fruit_max", "tags": ["fruit"], "max_g": 200},
+    {"name": "group:oil_max", "tags": ["oil"], "max_g": 30}
+  ],
+  "notes": "控糖参数与国家卫健委《成人糖尿病食养指南(2023年版)》及 profiles/diabetes.json 完全一致（碳水45~60%E、蛋白15~20%E、日GL≤100、平均GI≤55、精制谷物碳水≤5%E、胆固醇≤300mg、蔬菜≥400g、水果≤200g、烹调油≤30g），能量按男性 DRIs EER 2050kcal/d 固定，维C/B1/叶酸食物部分计烹调损失缓冲。与 diabetes.json 的唯一区别是默认开放食物+补剂模型（supplements.json 中全部 8 种补剂含安素TP均开放，价格按各自基准价）。安素 TP（ensure_tp）为普通整蛋白配方、含蔗糖与水解玉米淀粉，非糖尿病专用（说明书载『严重糖代谢异常的患者慎用』）；模型已将其碳水按 GI=50（Foster-Powell 2002 Ensure 冲调液文献值）计入 GL 与平均 GI、计入碳水供能比与蛋白/EAA，并按雅培同系标签估算添加糖 22.8g/100g 受 ≤25g/d 约束、胆固醇 <5mg/250mL 上界与 SFA 估算值同步受限。若最低成本解未选安素，说明在 60元/罐假设与几毛钱/片药片补剂并存的条件下模型认为普通食物配小补剂更便宜（结果 JSON 与同目录消融对照可量化）。模型只约束全天总量与平均 GI，不模拟餐后单餐峰值；实际执行须定时定量分餐，使用胰岛素或磺脲类等降糖药者须防低血糖并遵医嘱。"
+}

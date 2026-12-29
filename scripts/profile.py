@@ -4,9 +4,15 @@
   python scripts/profile.py --list
   python scripts/profile.py --profile healthy_male
   python scripts/profile.py --profile diabetes --profile gout --supplements
-  python scripts/profile.py --profile profiles/ckd_uremia.json --frontier
+  python scripts/profile.py --profile diabetes --profile gout --profile ckd_uremia   # 默认多进程并行
+  python scripts/profile.py --profile diabetes_male --no-min-k                       # 快速只算最低成本
+  python scripts/profile.py --profile profiles/ckd_uremia.json --frontier             # 显式开品种数前沿
   python scripts/profile.py --profile gout --food-csv my_foods.csv
   python scripts/profile.py --profile healthy_female --food-patch my_patch.json
+
+性能说明：多个 --profile 默认用 ProcessPoolExecutor 并行（--jobs/-j 控制进程数，1 为串行）；
+单 profile 内部默认跑 LP + 最低成本 MILP + 最小品种 MILP（minimize_count 定位最小 K 后 exact_k 细化成本），
+可用 --no-min-k 跳过最小品种、--time-limit 限制单次 MILP 秒数（默认 60s）。
 
 profile JSON 字段（均可选，除 name/description 外省略即用默认值）：
   base                   继承的需求档案名（"male_30_49" / "female_30_49"），默认 male_30_49
@@ -31,7 +37,7 @@ profile JSON 字段（均可选，除 name/description 外省略即用默认值�
   supplement_ids         仅开放指定补剂 id 列表（null 为全部可用补剂）
   disabled_supplements   禁用指定补剂 id 列表（如慢性肾病禁用含钾 300mg/片的 iodine_k）
   price_variant          补剂价格档（默认 baseline）
-  milp_max_k             最小品种搜索的最大品种数上限（默认 14）
+  milp_max_k             最小品种搜索的可选品种数上限（默认不设上限；最小品种搜索用 minimize_count MILP 精确求解）
   notes                  医学依据、适用分期与使用警示（纯说明文本，不参与计算）
 
 自定义食物数据：
@@ -43,8 +49,14 @@ profile JSON 字段（均可选，除 name/description 外省略即用默认值�
 import argparse
 import copy
 import csv
+import io
 import json
+import os
 import sys
+import time
+import traceback
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import numpy as np
@@ -294,11 +306,12 @@ def verify_solution(m, x, label="", milp=False, tol=1e-4):
     return True
 
 
-def run_one(profile, args):
+def run_one(profile, args, save=True):
     name = profile.get("name") or Path(profile.get("_source", "profile")).stem
     m = build_model(profile, use_supplements=args.sup_mode,
                     food_csv=args.food_csv, food_patch=args.food_patch,
-                    base_dataset=args._base_dataset)
+                    base_dataset=getattr(args, "_base_dataset", None))
+    tl = float(profile.get("milp_time_limit", getattr(args, "time_limit", None) or 60.0))
     print(f"\n{'='*78}\nProfile: {name} — {profile.get('description', '')} "
           f"({'食物+补剂' if m.sup_mode else '纯食物'}模型，{m.n} 食物"
           + (f" + {m.m} 补剂" if m.sup_mode else "") + ")")
@@ -314,44 +327,58 @@ def run_one(profile, args):
     if lp is None:
         print("结果：LP 不可行！请检查需求上下界/分组限制是否互相冲突。")
         out["lp_infeasible"] = True
-        save_out(args, name, out, multi=len(args.profiles or []) > 1)
+        if save:
+            save_out(args, name, out, multi=len(args.profiles or []) > 1)
         return out
     verify_solution(m, lp[0], "LP", milp=False)
-    res_lp = m.report(lp[0], f"{name} LP 理论下界") if not m.sup_mode else m.report(lp[0], f"{name} LP 理论下界", verbose=True)
-    out["lp"] = res_lp
+    out["lp"] = m.report(lp[0], f"{name} LP 理论下界", verbose=True)
 
     # MILP 最低成本（品种数不限，最低购买量与补剂周期约束生效）
-    sol_min_cost = m.solve_milp()
+    sol_min_cost = m.solve_milp(time_limit=tl)
     if sol_min_cost is not None:
         verify_solution(m, sol_min_cost[0], "MILP 最低成本", milp=True)
-        rep = m.report(sol_min_cost[0], f"{name} MILP 最低成本", verbose=True) if m.sup_mode else m.report(sol_min_cost[0], f"{name} MILP 最低成本")
-        out["milp_min_cost"] = rep
+        info_mc = dict(m.last_solve_info)
+        out["milp_min_cost"] = m.report(sol_min_cost[0], f"{name} MILP 最低成本", verbose=True)
+        out["milp_min_cost_solve"] = {k: info_mc.get(k) for k in ("proven_optimal", "mip_gap", "status")}
     else:
         print("MILP 最低成本求解无可行解。")
 
-    # 最小可行品种数 K（纯食物按食物品种；补剂模式按总品种 K = 食物+补剂 SKU）
-    max_k = profile.get("milp_max_k", 14)
-    for k in range(1, int(max_k) + 1):
-        sol_k = m.solve_milp(exact_k=k)
-        if sol_k is None:
-            continue
-        verify_solution(m, sol_k[0], f"MILP K={k}", milp=True)
-        rep_k = (m.report(sol_k[0], f"{name} 最小品种 K={k}", verbose=False)
-                 if m.sup_mode else m.report(sol_k[0], f"{name} 最小品种 K={k}"))
-        # 补剂模式 verbose=False 时补打简要清单
-        if m.sup_mode:
-            print(f"\n最小总品种 K={k}（食物 {rep_k['k_food']} + 补剂 {rep_k['k_sup']}），日成本 {rep_k['cost_day']:.3f} 元")
-            for f in rep_k["foods"]:
-                print(f"  {f['name']:<24}{f['g']:>8.1f} g")
-            for s in rep_k["supplements"]:
-                print(f"  {s['name']:<24}{s['schedule']}")
-        out["min_varieties_milp"] = rep_k
-        out["min_k"] = k
-        break
+    max_k = profile.get("milp_max_k")
+    if getattr(args, "min_k", True):
+        # 先用 minimize_count=True 直接求全局最小 K（避免逐个证明 K-1, K-2... 不可行），
+        # 再固定 exact_k=K_min 求「最小品种下的最低成本」；milp_max_k 仅作可选安全上限提示。
+        k_min = None
+        sol_min_k_count = m.solve_milp(minimize_count=True, time_limit=tl)
+        info_mc_k = dict(m.last_solve_info)
+        if sol_min_k_count is not None:
+            k_min = int(m.last_solve_info.get("k_bought", 0)) or None
+        if k_min is None:
+            print(f"最小品种数 MILP 未在 {tl:.0f}s 内找到可行解（可调大 --time-limit 或用 --no-min-k 跳过）。")
+        elif max_k is not None and k_min > int(max_k):
+            print(f"最小品种 K={k_min} 超过 profile 设置的 milp_max_k={max_k}，已略过 exact_k 成本细化。")
+        else:
+            out["min_k"] = k_min
+            out["min_varieties_solve"] = {k: info_mc_k.get(k) for k in ("proven_optimal", "mip_gap", "status")}
+            sol_k = m.solve_milp(exact_k=k_min, time_limit=tl)
+            if sol_k is not None:
+                verify_solution(m, sol_k[0], f"MILP K={k_min}", milp=True)
+                info_k = dict(m.last_solve_info)
+                rep_k = m.report(sol_k[0], f"{name} 最小品种 K={k_min}", verbose=False)
+                if m.sup_mode:
+                    print(f"\n最小总品种 K={k_min}（食物 {rep_k['k_food']} + 补剂 {rep_k['k_sup']}），日成本 {rep_k['cost_day']:.3f} 元")
+                    for f in rep_k["foods"]:
+                        print(f"  {f['name']:<24}{f['g']:>8.1f} g")
+                    for s in rep_k["supplements"]:
+                        print(f"  {s['name']:<24}{s['schedule']}")
+                else:
+                    print(f"\n最小品种 K={k_min} 最低成本 {rep_k['cost_day']:.3f} 元/日："
+                          + "、".join(f"{it['name']}{it['g']:.0f}g" for it in rep_k["items"]))
+                out["min_varieties_milp"] = rep_k
+                out["min_k_min_cost_solve"] = {k: info_k.get(k) for k in ("proven_optimal", "mip_gap", "status")}
 
     # 成本容差内的最少品种（利用最小化品种数 MILP）
-    if lp is not None and args.tolerance is not None:
-        sol_t = m.solve_milp(cost_ub=lp[1] * (1 + args.tolerance), minimize_count=True)
+    if args.tolerance is not None:
+        sol_t = m.solve_milp(cost_ub=lp[1] * (1 + args.tolerance), minimize_count=True, time_limit=tl)
         if sol_t is not None:
             verify_solution(m, sol_t[0], "容差最少品种", milp=True)
             info = m.last_solve_info
@@ -362,19 +389,20 @@ def run_one(profile, args):
     if args.frontier:
         frontier = []
         lo_k = max(1, out.get("min_k", 1))
-        hi_k = min(max_k, lo_k + 8)
+        hi_k = min(int(max_k), lo_k + 8) if max_k is not None else lo_k + 8
         print(f"\n品种数 K -> 最低成本（K={lo_k}..{hi_k}）：")
         for k in range(lo_k, hi_k + 1):
-            sk = m.solve_milp(exact_k=k)
+            sk = m.solve_milp(exact_k=k, time_limit=tl)
             if sk is None:
-                print(f"  K={k:>2}: 不可行")
+                print(f"  K={k:>2}: 不可行/限时内未解出")
                 continue
             verify_solution(m, sk[0], f"frontier K={k}", milp=True)
             frontier.append({"k": k, "cost_day": round(sk[1], 4)})
             print(f"  K={k:>2}: {sk[1]:.3f} 元/日")
         out["frontier"] = frontier
 
-    save_out(args, name, out, multi=len(args.profiles or []) > 1)
+    if save:
+        save_out(args, name, out, multi=len(args.profiles or []) > 1)
     return out
 
 
@@ -387,6 +415,19 @@ def save_out(args, name, out, multi=False):
     print(f"结果 JSON 已保存: {path.name}")
 
 
+def _worker_run(ref, args):
+    """子进程包装：捕获 stdout/stderr 并计时，不在子进程写文件（由父进程统一落盘）。"""
+    buf, err = io.StringIO(), io.StringIO()
+    t0 = time.time()
+    try:
+        with redirect_stdout(buf), redirect_stderr(err):
+            prof = load_profile(ref)
+            out = run_one(prof, args, save=False)
+        return ref, out, buf.getvalue(), err.getvalue(), None, round(time.time() - t0, 2)
+    except Exception:
+        return ref, None, buf.getvalue(), err.getvalue(), traceback.format_exc(), round(time.time() - t0, 2)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--profile", dest="profiles", action="append",
@@ -394,12 +435,18 @@ def main():
     ap.add_argument("--list", action="store_true", help="列出内置示例 profiles")
     ap.add_argument("--supplements", dest="sup_mode", action="store_true", help="强制使用食物+补剂模型")
     ap.add_argument("--no-supplements", dest="sup_mode", action="store_false", help="强制使用纯食物模型")
-    ap.set_defaults(sup_mode=None)
+    ap.set_defaults(sup_mode=None, min_k=True)
     ap.add_argument("--food-csv", help="自定义食物 CSV（列格式同 data/food_catalog.csv）")
     ap.add_argument("--food-patch", help="自定义食物 JSON 补丁文件")
     ap.add_argument("--tolerance", type=float, default=None,
                     help="额外计算：日成本不超过 LP×(1+tolerance) 时的最少品种数（如 0.05）")
-    ap.add_argument("--frontier", action="store_true", help="计算最小 K 附近 +0..8 的品种数-成本前沿")
+    ap.add_argument("--frontier", action="store_true", help="计算最小 K 附近 +0..8 的品种数-成本前沿（计算量较大）")
+    ap.add_argument("--no-min-k", dest="min_k", action="store_false",
+                    help="跳过最小品种数 MILP，只算 LP 与最低成本 MILP（最快模式）")
+    ap.add_argument("--time-limit", type=float, default=60.0,
+                    help="单次 MILP 求解的时间上限（秒，默认 60；超时但有可行解时仍输出并标注）")
+    ap.add_argument("--jobs", "-j", type=int, default=None,
+                    help="并行进程数（默认 min(profile数, CPU核数)；设为 1 关闭并行）")
     ap.add_argument("--out", help="单 profile 运行时的输出 JSON 文件名（默认 results_profile_<name>.json）")
     args = ap.parse_args()
 
@@ -411,10 +458,35 @@ def main():
     if not args.profiles:
         ap.error("请指定 --profile <名称或JSON路径>（或用 --list 查看示例）")
 
-    args._base_dataset = copy.deepcopy(DATA)
-    for ref in args.profiles:
-        prof = load_profile(ref)
-        run_one(prof, args)
+    # 子进程直接使用各自模块内加载的 DATA 深拷贝，不随 args 序列化整个数据集
+    args._base_dataset = None
+    n_prof = len(args.profiles)
+    jobs = max(1, min(int(args.jobs) if args.jobs else (os.cpu_count() or 1), n_prof))
+    t_all = time.time()
+
+    if jobs == 1:
+        for ref in args.profiles:
+            t0 = time.time()
+            run_one(load_profile(ref), args, save=True)
+            print(f"\n本 profile 耗时 {time.time() - t0:.2f}s")
+    else:
+        print(f"多进程并行求解：{n_prof} 个 profile，jobs={jobs}（总耗时取决于最慢的一个 profile）")
+        with ProcessPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(_worker_run, args.profiles, [args] * n_prof))
+        failed = 0
+        for ref, out, text, err_text, tb, elapsed in results:
+            print(text)
+            if err_text:
+                print(err_text, file=sys.stderr)
+            if tb is not None:
+                failed += 1
+                print(f"\n[失败] {ref}（耗时 {elapsed:.1f}s）：\n{tb}", file=sys.stderr)
+                continue
+            save_out(args, out["profile"], out, multi=n_prof > 1)
+            print(f"完成 {ref}（耗时 {elapsed:.2f}s）")
+        if failed:
+            raise SystemExit(f"共 {failed}/{n_prof} 个 profile 运行失败，详见上方错误信息")
+    print(f"\n全部 {n_prof} 个 profile 完成，总墙钟耗时 {time.time() - t_all:.2f}s")
 
 
 if __name__ == "__main__":
