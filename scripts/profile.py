@@ -34,6 +34,7 @@ profile JSON 字段（均可选，除 name/description 外省略即用默认值�
   extra_constraints      额外线性约束列表：[{"name": "...", "terms": {"p": 1.0, "protein": -5.0}, "min": ..., "max": ..., "food_only": false}]
                          terms 支持所有营养键与复合键（epa_dha、carb_avail、glycemic_load 等）及 "__weight_g__"。
   require_epa_dha / require_eaa / iodine_baseline_ug / min_energy / max_energy
+  food_patch             内置食物补丁路径（相对仓库根目录，格式同 --food-patch），在 CLI 补丁之前应用
   supplement_ids         仅开放指定补剂 id 列表（null 为全部非 opt_in 补剂；opt_in 补剂如 algae_oil_vegan/vit_b12_25 须显式列出）
   disabled_supplements   禁用指定补剂 id 列表（如慢性肾病禁用含钾 300mg/片的 iodine_k）
   price_variant          补剂价格档（默认 baseline）
@@ -220,6 +221,12 @@ def build_model(profile, use_supplements=None, food_csv=None, food_patch=None,
     data = copy.deepcopy(base_dataset) if base_dataset is not None else copy.deepcopy(DATA)
     if food_csv:
         apply_food_csv(data, food_csv)
+    if profile.get("food_patch"):
+        refs = profile["food_patch"] if isinstance(profile["food_patch"], list) else [profile["food_patch"]]
+        for ref in refs:
+            p = Path(ref)
+            patch = json.loads((p if p.is_absolute() else ROOT / p).read_text(encoding="utf-8"))
+            apply_food_patch(data, patch)
     if food_patch:
         patch = json.loads(Path(food_patch).read_text(encoding="utf-8")) if isinstance(food_patch, (str, Path)) else food_patch
         apply_food_patch(data, patch)
