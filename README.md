@@ -66,6 +66,7 @@ python3 -m venv .venv && .venv/bin/pip install pandas scipy
 | `diabetes_female` | 糖尿病女（严格控糖，开放补剂含安素） | 食物+补剂 | 7.323 | 7.414 | K=6，25.147 元/日 |
 | `diabetes_htn_hf_uremia` | 糖尿病+高血压+心衰+尿毒症（MHD 参考，排除内脏） | 食物+补剂 | 19.158 | 19.243 | K=11（含安素100g/日），28.767 元/日 |
 | `female_50_64_diabetes_lacto_ovo` | 50–64岁乳蛋素食女性（忌五辛）合并2型糖尿病/脂肪肝/高尿酸/高血压减重期 | 食物+补剂 | 20.401 | 21.778 | K=13，29.781 元/日 |
+| `female_50_64_diabetes_lacto_ovo_strict` | 同上，严格低SFA/低GL强化版（内置脱脂奶食物补丁，钾3000–3500mg） | 食物+补剂 | 29.535 | 30.524 | K=18，35.808 元/日 |
 
 注：`gout`/`ckd_uremia`/`malabsorption` 的最小品种数较未引入安素时有所下降（分别由 10/15/9 降到 9/12/8），因为安素作为 1 个 SKU 可集中提供多种微量营养素；若只追价格不看品种数，最低成本解见表中 MILP 列。
 
@@ -80,17 +81,19 @@ python3 -m venv .venv && .venv/bin/pip install pandas scipy
 - 鸡蛋变体：若把 `group:egg` 改为 `min_g=40,max_g=55` 并把 `sfa_pct_energy` 放宽到 8.5，MILP 为 18.007 元/日（13 食物 + 5 补剂，含鸡蛋 43g、燕麦 84g、黄豆 10g；胆固醇 261mg、SFA 8.46%E、GL 80、GI 47.4）。LDL-C 4.84mmol/L 者仍应优先 SFA<7%E 方案，是否加全蛋/用低脂奶与蛋清应结合心内科/营养科意见。
 - 补剂参考排期（最低成本解）：D3 每5天3粒、硒每3天2片、维E每周1粒、藻油每周4粒（或每天1粒）、B12 每天1片；实际可简化为“D3 隔天1粒、硒隔天1片、维E每周1粒、藻油每天或每周4粒、B12每天1片”，并以血清 25(OH)D、B12、同型半胱氨酸、硒及肝肾功能复查调整；所有补剂不能替代降糖、降脂、降压药物，须尽快由内分泌/心内/肾内/消化/眼科/口腔科评估。
 
+- 严格低SFA/低GL强化版（`female_50_64_diabetes_lacto_ovo_strict`，高血脂/脂肪肝需尽快纠正情景）：在上一 profile 基础上收紧为 **SFA≤4.5%E、胆固醇≤200mg、添加糖≤10g、GL≤60、平均GI≤45、精制谷物0%E、钠≤1800mg、钾3000–3500mg、总钙≤1800mg**，并设尖椒≤50g、生姜≤30g 的实用性上限，避免最低成本解用廉价尖椒/生姜当填充蔬菜（未设上限时最低成本解为 25.094 元/日但尖椒达 354g/日，或 26.161 元/日含尖椒50g、生姜30g 但 K=3735mg）。原数据集中乳类只有全脂纯牛奶，在 SFA≤6.5%E、GL≤60 或 SFA≤4.5%E 时均不可行；为此新增食物补丁 `data/food_patches/skim_milk.json` 加入**光明脱脂纯牛奶**（按标签脂肪0g、蛋白3.2g、钙100mg/100mL，保守按脂肪0.2g、SFA 0.1g计，约10.3元/kg），profile 通过 `food_patch` 字段自动加载并排除全脂纯牛奶后恢复可行。**即使加入脱脂奶，GL≤50 仍不可行**（K≤3400 时 MILP 无可行解、K≤3300 时 LP 不可行；K上限放宽到3600mg/d时最低成本降至28.506元/日）。结果：**LP 29.535 元/日；MILP 最低成本 30.524 元/日（16 食物 + 5 补剂，日成本约916元/月）**：刀豆396.3g、鲜香菇277.6g、脱脂纯牛奶378.1g、草头154.1g、苹果164.4g、梨35.6g、纯燕麦片74.1g、荞麦50.1g、内酯豆腐251.0g、黄豆(干)25.0g、胡萝卜106.2g、生姜30g、菜籽油24.2g、花菜15.1g、豇豆14.5g、加碘盐3.69g；补剂 D3 每5天4粒、硒每7天3片、维E每6天1粒、藻油每7天4粒、B12每天1片。指标：SFA 4.5%E、胆固醇7.6mg、添加糖0、GL 60.0、平均GI 35.6、精制碳水0%E、蛋白75.0g(20.0%E)、碳水45.0%E、脂肪28.5%E、纤维47.5g、钾3500mg、钠1800mg、钙1800mg、EPA+DHA 0.26g、维D 21.1µg、维E 24.6mg、铁32.3mg。最小品种 K=18（13食物+5补剂）35.808元/日，但最小品种解把藻油吃到每天2粒，实际建议采用最低成本解的补剂排期（藻油每周4粒即可满足EPA+DHA≥250mg/d，不必每天2粒）。**重要**：本方案SFA极低、纤维近48g，须循序渐进、保证饮水并在医师/营养师指导下执行；饮食不能替代他汀、降糖与降压药物，高LDL-C+Lp(a)升高+颈动脉斑块+糖尿病属ASCVD极高危，应尽快就诊评估药物治疗；脂肪肝需以每周0.3–0.5kg的速度减重并查清ALT/AST升高原因，不可极端节食。
+
 每个 profile JSON 内的 `notes` 字段写明医学依据、分期假设与不可省略的警示（如心衰/尿毒症总液体须按「前一日尿量+500mL」控制而模型仅直接限制安素冲调水、禁用含钾 300mg 的碘钾片、尿毒症普通 D3 与活性维D 区别、安素非糖尿病专用配方且「严重糖代谢异常慎用」、痛风需保证饮水并戒酒等）。
 
 ### 运行与自定义
 
 ```bash
-# 查看与运行内置示例（多个 --profile 默认多进程并行，14 核机器跑 9 个默认全流程约 7 秒）
+# 查看与运行内置示例（多个 --profile 默认多进程并行，本机跑 11 个默认全流程约 15 秒）
 # --supplements / --no-supplements 覆盖默认模式；--jobs/-j 控制进程数（1 为串行）
 .venv/bin/python scripts/profile.py --list
 .venv/bin/python scripts/profile.py --profile diabetes_male
 .venv/bin/python scripts/profile.py --profile diabetes_male --profile diabetes_female --profile diabetes_htn_hf_uremia
-# 只要 LP 与最低成本 MILP（最快，9 个 profile 约 1.5s）：加 --no-min-k
+# 只要 LP 与最低成本 MILP（最快，11 个 profile 约 3 秒）：加 --no-min-k
 # 可选加算：--tolerance 0.05（成本+5%容差内最少品种）、--frontier（品种数-成本前沿）、--time-limit 秒数
 
 # 自定义食物：先导出 CSV 模板（data/food_catalog.csv），改 price_kg（元/kg 可食部）、营养、cap_g、gi、tags 后传入
@@ -107,7 +110,7 @@ python3 -m venv .venv && .venv/bin/pip install pandas scipy
 - `amdr_overrides`（如 `{"carb_pct_e": [45, 60]}`）、`glycemic`（`enabled/gl_max/avg_gi_max/refined_carb_pct_e_max`）、`cholesterol_limit_mg`
 - `absorption`：如 `{"vit_d": 0.5, "food": {"b12": 0.4}, "supplement": {"b12": 0.8}}`（`0.5` = 吸收能力为正常成人的一半；食物与补剂可分开设定）
 - `exclude_names`、`exclude_tags`（`allium` 标签匹配韭菜/蒜苔/大蒜头/洋葱，`meat`/`fish` 匹配荤食；生姜不加 `allium`）、`group_limits`（按 `tags`/`names` 设 `min_g`/`max_g` 克/日范围）、`extra_constraints`（按营养项系数加权设上下限）
-- `supplement_ids`、`disabled_supplements`（如 CKD 禁用含钾碘钾片）、`milp_max_k`、`notes`
+- `food_patch`（相对仓库根目录的内置食物补丁路径或路径列表，格式同 `--food-patch`；如 `data/food_patches/skim_milk.json` 为严格版提供脱脂纯牛奶）、`supplement_ids`、`disabled_supplements`（如 CKD 禁用含钾碘钾片）、`milp_max_k`、`notes`
 
 也可在 Python 中直接构造模型：`DietModel(..., dataset=自定义data, requirement_overrides=..., absorption=...)` 或 `SupplementDietModel(...)`。
 

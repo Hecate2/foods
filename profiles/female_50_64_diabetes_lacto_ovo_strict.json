@@ -1,0 +1,28 @@
+{
+  "name": "female_50_64_diabetes_lacto_ovo_strict",
+  "description": "50–64岁乳蛋素食女性（忌五辛）合并2型糖尿病/代谢综合征、重度高脂血症倾向、脂肪肝等——严格低SFA、低GL强化版（需补丁加脱脂纯牛奶）",
+  "base": "female_50_64",
+  "use_supplements": true,
+  "cooking_buffer": true,
+  "food_patch": "data/food_patches/skim_milk.json",
+  "requirement_overrides": {"energy_kcal": 1500, "protein": 65, "fiber": 30, "vit_d": 15, "k": 3000},
+  "nutrient_bounds": {"protein": {"ub": 75}, "na": {"ub": 1800}, "k": {"ub": 3500}, "ca": {"ub": 1800}, "vit_d": {"ub": 25.0}, "vit_e": {"ub": 25.0}},
+  "amdr_overrides": {"protein_pct_e": [15, 20], "carb_pct_e": [45, 50], "fat_pct_e": [25, 30]},
+  "cholesterol_limit_mg": 200,
+  "risk_limits_overrides": {"sfa_pct_energy": 4.5, "added_sugars_g_day": 10.0},
+  "glycemic": {"enabled": true, "gl_max": 60.0, "avg_gi_max": 45.0, "refined_carb_pct_e_max": 0.0},
+  "exclude_tags": ["meat", "fish", "allium"],
+  "exclude_names": ["酵母(干)", "纯牛奶(光明)"],
+  "group_limits": [
+    {"name": "group:dairy", "tags": ["dairy"], "min_g": 300, "max_g": 500},
+    {"name": "group:egg", "tags": ["egg"], "max_g": 55},
+    {"name": "group:veg", "tags": ["vegetable"], "min_g": 500, "max_g": 1000},
+    {"name": "group:fruit", "tags": ["fruit"], "min_g": 150, "max_g": 200},
+    {"name": "group:oil", "tags": ["oil"], "min_g": 20, "max_g": 25},
+    {"name": "group:dry_soy", "names": ["黄豆(干)"], "max_g": 25},
+    {"name": "group:chili", "names": ["尖椒(青辣椒)"], "max_g": 50},
+    {"name": "group:ginger", "names": ["生姜"], "max_g": 30}
+  ],
+  "supplement_ids": ["vit_d3", "selenium_50", "vit_e_100", "algae_oil_vegan", "vit_b12_25"],
+  "notes": "本 profile 是在 female_50_64_diabetes_lacto_ovo 基础上进一步压低 SFA 供能比与血糖负荷（GL）的强化版：SFA≤4.5%E（<5%E，接近治疗性生活方式改变强度）、膳食胆固醇≤200mg/d、添加糖≤10g/d、GL≤60、平均GI≤45、精制谷物0%E；能量仍为1500kcal/d，蛋白65–75g/d，碳水45–50%E，脂肪25–30%E，钠≤1800mg、钾3000–3500mg、纤维≥30g、维D≥15µg；总钙设上限1800mg/d（低于UL 2000mg，避免为凑钙而过度强化/超量）；尖椒≤50g/d、生姜≤30g/d为实用性上限（否则最低成本解会把廉价尖椒/生姜当填充蔬菜，达300g以上/100g）。\n【为何限制钾】血清钾未在本报告单中，eGFR(MDRD) 79.86仅提示轻度下降；无高钾血症时不常规严格限钾，但本例需用RAAS抑制剂/ARB类护肾降压药的可能性高，且中重度肾功能下降或使用保钾利尿剂/RAASi时易高钾，故把总钾设为3000–3500mg/d（仍满足RNI/AI 3000mg，仅限制超过3500mg的高钾食物堆叠），未加K上限时最低成本解钾约3735mg/d；K上限放宽到3600mg/d时最低成本降至约28.51元/日（16食物+5补剂）；进一步压到3400mg/d时LP升至32.23元/日且MILP无可行解，3300mg/d时LP已不可行。若血清钾>5.0mmol/L或确诊CKD 3b期以上，须由肾内科/营养师按血钾进一步个体化下调，并避免低钠盐/含钾盐替代品及含钾补剂（本方案已禁用碘钾片）。\n【为何加脱脂纯牛奶】原数据集中乳类仅全脂纯牛奶（SFA约2.1g/100g、300–500g/d），在SFA≤6.5%E时LP即不可行，GL≤60或SFA≤4.5%E同样无解；经补丁 data/food_patches/skim_milk.json 加入光明脱脂纯牛奶（脂肪0.2g/100g保守计、SFA约0.1g/100g、蛋白3.2g、钙100mg/100mL，约10.3元/kg），并以 exclude_names 排除全脂纯牛奶后恢复可行。即使如此，GL≤50在当前食物表与约束下仍不可行；GL≤55可行但成本明显上升且需更多种类。\n【医学说明】本例53岁女性：BMI 25.9/腰围86cm、血压143/81、HbA1c 7.0%、空腹血糖8.54mmol/L、LDL-C 4.84mmol/L、Lp(a) 70.5mg/dL、ApoB 1.55g/L、TG 1.87mmol/L、ALT 58/AST 46U/L、脂肪肝、颈动脉斑块、eGFR(MDRD) 79.86、尿酸443µmol/L、甲状腺C-TIRADS 3类结节、RBC/HGB/HCT偏高。高LDL-C+Lp(a)升高+颈动脉斑块+糖尿病属ASCVD极高危，饮食与补剂不能替代他汀等降脂药物，也不能替代降糖、降压治疗；脂肪肝需在3–6个月内减重5%–10%（每周0.3–0.5kg，避免过快减重反而加重脂肪肝），严格戒酒、避免含糖饮料/果汁/果糖，并查清ALT/AST升高的其他原因（乙肝/丙肝、药物、饮酒、自身免疫等）。Lp(a)主要由遗传决定，饮食难以显著降低，须心内科/内分泌科评估。饮食目标与药物必须同步，建议尽快就诊内分泌科、心内科、消化/肝病科、肾内科，并按体检建议查眼底、甲状腺专科、口腔牙周及复查血常规/尿常规/肾功能（eGFR用CKD-EPI+胱抑素C、尿白蛋白/肌酐比确认）。\n【素食与补剂】乳蛋素食：exclude_tags含meat/fish/allium（佛教五辛葱蒜韭薤兴渠，扩展排除洋葱/蒜苔/大蒜头；生姜允许）；鸡蛋≤55g/d、脱脂奶300–500g/d；干黄豆≤25g/d；补剂仅开放D3、硒酵母、天然维E、纯素藻油DHA+EPA、维生素B12（B12为处方药）；不补铁（HGB 155g/L、RBC 5.56偏高）；禁用鱼油（非素食）及含钾碘片（甲状腺结节）。所有补剂与药物须遵医嘱，并以血清25(OH)D、B12、同型半胱氨酸、硒、肝肾功能及血脂复查调整。\n【警示】模型仅约束日均总量与平均GI，不模拟单餐血糖峰值：须三餐定时定量、主食分餐、先菜后饭、餐后活动；使用胰岛素或磺脲类药物须防低血糖。本方案SFA极低，长期执行需在营养师/医师指导下确保必需脂肪酸与脂溶性维生素充足，若出现体重下降过快、乏力、肝酶恶化或饮食难以坚持，应及时复诊调整，不可因追求指标而极端节食。"
+}
