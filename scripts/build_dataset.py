@@ -461,6 +461,18 @@ REQUIREMENTS = {
         "ca": 800, "p": 710, "k": 2000, "na": 1500, "mg": 320,
         "fe": 18, "i": 120, "zn": 8.5, "se": 60, "cu": 0.8, "mn": 4.0, "mo": 25,
     },
+    # 50–64 岁女性（DRIs 2023）：低强度身体活动 EER 1600 kcal/d；绝经后无月经铁 RNI 12 mg/d；
+    # 2023 版 50 岁以上钙 RNI 维持 800 mg/d，其余与 30–49 岁女性相同。
+    "female_50_64": {
+        "energy_kcal": 1600, "protein": 55, "fiber": 25,
+        "la": 7.56, "ala": 1.13, "epa_dha": 0.25,
+        "vit_a_rae": 660, "vit_d": 10, "vit_e": 14, "vit_k": 80,
+        "b1": 1.2, "b2": 1.2, "niacin": 12, "b6": 1.4,
+        "folate_dfe": 400, "b12": 2.4, "pantothenic": 5.0,
+        "biotin": 40, "choline": 380, "vit_c": 100,
+        "ca": 800, "p": 710, "k": 2000, "na": 1500, "mg": 320,
+        "fe": 12, "i": 120, "zn": 8.5, "se": 60, "cu": 0.8, "mn": 4.0, "mo": 25,
+    },
 }
 UL = {
     "retinol": 3000, "vit_d": 50, "vit_e": 700,

@@ -2,6 +2,7 @@
  "scale": "glucose=100",
  "source_note": "参考国际血糖指数表与常见 GI 共识值（Atkinson et al., Diabetes Care 2008；悉尼大学 GI 数据库）；中国食物按类别与常见烹饪状态近似，非实验室实测。低GI定义：平均膳食GI≤55。",
  "constraint_note": "升糖负荷 GL = GI × 可利用碳水(g) / 100（食物与含碳水补剂均计入）；每日 GL 上限 150 为预防性护栏（非 DRIs 法定 UL）；平均膳食 GI 按可利用碳水加权，≤55 为低 GI 膳食（FAO/WHO 及卫健委《成人糖尿病食养指南(2023)》）；精制谷物（refined_grain 标签）可利用碳水供能比 ≤15%E 用于直接限制精米白面（仅食物）。",
+ "tag_note": "allium 标签用于佛教乳蛋素食/忌五辛排除：韭菜、蒜苔、大蒜头、洋葱（佛教五辛为葱、蒜、韭、薤、兴渠，见《梵网经》《楞严经》；洋葱、蒜苔等葱蒜属植物按现代扩充解释一并排除；生姜不在五辛之列，保留）。",
  "limits": {
   "gl_max_day": 150.0,
   "avg_gi_max": 55.0,
@@ -139,7 +140,8 @@
   "韭菜": {
    "gi": 15,
    "tags": [
-    "vegetable"
+    "vegetable",
+    "allium"
    ]
   },
   "苋菜": {
@@ -265,7 +267,8 @@
   "蒜苔": {
    "gi": 30,
    "tags": [
-    "vegetable"
+    "vegetable",
+    "allium"
    ]
   },
   "生姜": {
@@ -277,13 +280,15 @@
   "大蒜头": {
    "gi": 30,
    "tags": [
-    "vegetable"
+    "vegetable",
+    "allium"
    ]
   },
   "洋葱": {
    "gi": 15,
    "tags": [
-    "vegetable"
+    "vegetable",
+    "allium"
    ]
   },
   "西兰花": {

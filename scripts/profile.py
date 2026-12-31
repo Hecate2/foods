@@ -15,7 +15,7 @@
 可用 --no-min-k 跳过最小品种、--time-limit 限制单次 MILP 秒数（默认 60s）。
 
 profile JSON 字段（均可选，除 name/description 外省略即用默认值）：
-  base                   继承的需求档案名（"male_30_49" / "female_30_49"），默认 male_30_49
+  base                   继承的需求档案名（"male_30_49" / "female_30_49" / "female_50_64"），默认 male_30_49
   use_supplements        是否默认使用「食物+补剂」模型（默认 false；CLI --supplements 可覆盖）
   cooking_buffer         是否对食物侧维C/B1/叶酸计烹调损失（默认纯食物 false，补剂模型默认 true，profile 显式指定则优先）
   requirement_overrides  覆盖 RNI/AI 需求下界（如 protein、fiber；energy_kcal 同时作为默认能量目标，联动 EAA 下限）

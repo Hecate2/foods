@@ -95,7 +95,7 @@ python3 -m venv .venv && .venv/bin/pip install pandas scipy
 
 新建 profile：复制 `profiles/` 下任一 JSON 改名修改即可（也可直接传任意 JSON 文件路径给 `--profile`）。常用字段：
 
-- `base`（`male_30_49`/`female_30_49`）、`use_supplements`、`cooking_buffer`
+- `base`（`male_30_49`/`female_30_49`/`female_50_64`）、`use_supplements`、`cooking_buffer`
 - `requirement_overrides`（改 RNI/AI/能量目标，蛋白与能量改动会同步联动 EAA 下界）、`nutrient_bounds`（如 `{"protein": {"ub": 45}, "p": {"ub": 900}}` 直接限定任意营养行上下界）
 - `amdr_overrides`（如 `{"carb_pct_e": [45, 60]}`）、`glycemic`（`enabled/gl_max/avg_gi_max/refined_carb_pct_e_max`）、`cholesterol_limit_mg`
 - `absorption`：如 `{"vit_d": 0.5, "food": {"b12": 0.4}, "supplement": {"b12": 0.8}}`（`0.5` = 吸收能力为正常成人的一半；食物与补剂可分开设定）
