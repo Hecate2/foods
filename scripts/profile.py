@@ -34,7 +34,7 @@ profile JSON 字段（均可选，除 name/description 外省略即用默认值�
   extra_constraints      额外线性约束列表：[{"name": "...", "terms": {"p": 1.0, "protein": -5.0}, "min": ..., "max": ..., "food_only": false}]
                          terms 支持所有营养键与复合键（epa_dha、carb_avail、glycemic_load 等）及 "__weight_g__"。
   require_epa_dha / require_eaa / iodine_baseline_ug / min_energy / max_energy
-  supplement_ids         仅开放指定补剂 id 列表（null 为全部可用补剂）
+  supplement_ids         仅开放指定补剂 id 列表（null 为全部非 opt_in 补剂；opt_in 补剂如 algae_oil_vegan/vit_b12_25 须显式列出）
   disabled_supplements   禁用指定补剂 id 列表（如慢性肾病禁用含钾 300mg/片的 iodine_k）
   price_variant          补剂价格档（默认 baseline）
   milp_max_k             最小品种搜索的可选品种数上限（默认不设上限；最小品种搜索用 minimize_count MILP 精确求解）

@@ -35,7 +35,9 @@ class SupplementDietModel(DietModel):
         all_sups = SUPS["supplements"]
         excl = set(supplement_exclusions or [])
         if supplement_ids is None:
-            self.sups = [s for s in all_sups if s["id"] not in excl]
+            # opt_in 补剂（如素食藻油、维生素B12）仅在 profile 显式列入 supplement_ids 时开放，
+            # 以免改变既有非素食默认基线。
+            self.sups = [s for s in all_sups if s["id"] not in excl and not s.get("opt_in")]
         else:
             self.sups = [s for s in all_sups if s["id"] in supplement_ids and s["id"] not in excl]
         self.m = len(self.sups)

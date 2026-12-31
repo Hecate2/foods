@@ -97,6 +97,34 @@
       "warning": "2粒=EPA+DHA 0.60g；本品含少量维生素E已忽略；出血倾向/抗凝治疗/孕期哺乳期不适宜。"
     },
     {
+      "id": "algae_oil_vegan",
+      "name": "素食藻油DHA+EPA 500mg/粒",
+      "brand_spec": "Deva Vegan Omega-3 DHA-EPA 500mg 60粒纯素软胶囊（iHerb $31.99/瓶，按1美元≈7.12元折算约¥228/瓶，¥3.80/粒）",
+      "dose_label": "粒/日",
+      "cost_per_dose": 3.8,
+      "price_variants": {"baseline": 3.8},
+      "max_doses": 2,
+      "max_interval_days": 7,
+      "opt_in": true,
+      "nutrients_per_dose": {"dha": 0.30, "epa": 0.15, "fat": 1.0, "energy_kcal": 9.0},
+      "source": "iHerb Deva Vegan Omega-3 DHA-EPA 500mg 60 vegan softgels $31.99（https://www.iherb.com/pr/deva-vegan-omega-3-dha-epa-500-mg-60-softgels/107941）；Deva官网标签：每粒微藻油1000mg，DHA+EPA合计500mg，其中 DHA 300~420mg、EPA 150~210mg；模型按保守下限 DHA 300mg + EPA 150mg = 450mg/粒计（仍高于 EPA+DHA 250mg/d 推荐量）。纯素软胶囊，不含鱼油/明胶。",
+      "warning": "仅供素食者替代鱼油补充 EPA/DHA（食物表中植物性食物 EPA/DHA 极低——如紫菜干 EPA 仅 0.08g/100g、按上限 15g/日仅约 12mg，纯食物无法满足 250mg/d）；iHerb 跨境价格随汇率/促销波动，购买时核对中文标签；抗凝/抗血小板药、出血倾向或围手术期须咨询医生；本品为膳食补充剂，不能替代降脂/降糖药物。"
+    },
+    {
+      "id": "vit_b12_25",
+      "name": "维生素B12片 25µg",
+      "brand_spec": "云鹏 维生素B12片 25µg×100片 ¥9.9（京东自营参考价，国药准字H14023321）",
+      "dose_label": "片/日",
+      "cost_per_dose": 0.099,
+      "price_variants": {"baseline": 0.099},
+      "max_doses": 1,
+      "max_interval_days": 1,
+      "opt_in": true,
+      "nutrients_per_dose": {"b12": 25.0},
+      "source": "京东自营 云鹏 维生素B12片 25µg×100片 ¥9.9（国药准字H14023321，处方药；不同药房参考价约¥3~24/100片）；每片25µg。",
+      "warning": "处方药，须在医师/药师指导下使用；严格素食、老年、长期服用二甲双胍或抑酸药者B12缺乏风险较高，建议先查血清B12/同型半胱氨酸；25µg/日为膳食补充量级，勿自行叠加高剂量。"
+    },
+    {
       "id": "ensure_tp",
       "name": "安素肠内营养粉剂(TP)",
       "brand_spec": "雅培 安素(TP) 400g/罐，假设 ¥60/罐（0.15元/g粉，国药准字HJ20181147，处方药）；1份=10g粉=1.50元（约1平匙），加35.84mL水冲调，得约44.8mL冲调液；每罐可冲约7.17份250mL标准杯（说明书取整7份）",
