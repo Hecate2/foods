@@ -35,6 +35,8 @@ profile JSON 字段（均可选，除 name/description 外省略即用默认值�
                          terms 支持所有营养键与复合键（epa_dha、carb_avail、glycemic_load 等）及 "__weight_g__"。
   require_epa_dha / require_eaa / iodine_baseline_ug / min_energy / max_energy
   food_patch             内置食物补丁路径（相对仓库根目录，格式同 --food-patch），在 CLI 补丁之前应用
+  weight_exempt_tags     不计入食物总重上限（max_food_g_day）的食物标签列表，如 ["dairy"] 让牛奶不占食物克重
+  weight_exempt_names    不计入食物总重上限的食物名称列表；豁免食物仍计入所有营养与分组克数限制
   supplement_ids         仅开放指定补剂 id 列表（null 为全部非 opt_in 补剂；opt_in 补剂如 algae_oil_vegan/vit_b12_25 须显式列出）
   disabled_supplements   禁用指定补剂 id 列表（如慢性肾病禁用含钾 300mg/片的 iodine_k）
   price_variant          补剂价格档（默认 baseline）
@@ -265,6 +267,8 @@ def build_model(profile, use_supplements=None, food_csv=None, food_patch=None,
         extra_constraints=profile.get("extra_constraints"),
         exclude_names=profile.get("exclude_names"),
         exclude_tags=profile.get("exclude_tags"),
+        weight_exempt_tags=profile.get("weight_exempt_tags"),
+        weight_exempt_names=profile.get("weight_exempt_names"),
     )
     if sup_mode:
         m = SupplementDietModel(

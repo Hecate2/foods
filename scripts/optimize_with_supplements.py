@@ -256,6 +256,7 @@ class SupplementDietModel(DietModel):
         info = {"title": title, "cost_day": round(total, 4), "cost_month": round(total * 30, 2),
                 "k_food": len(foods), "k_sup": len(sups), "k_total": len(foods) + len(sups),
                 "total_food_g": round(float(np.sum(x[:self.n])), 2),
+                "counted_food_g": round(self._counted_food_g(x), 2),
                 "foods": [{"name": n, "g": round(g, 2), "cost": round(c, 4)} for n, g, c in foods],
                 "supplements": [{"name": n, "doses": round(g, 6),
                                  "schedule": self.dose_schedule(g, self.max_doses[j],
@@ -288,7 +289,7 @@ class SupplementDietModel(DietModel):
                 else:
                     extra = f" / UL {ul:.0f}" if ul is not None else ""
                 print(f"  {k:<14}{intakes[k]:>9.2f}  需求 {req:>7.2f} ({pct:>5.1f}%){extra}")
-            self._print_risk_summary(risk, info["total_food_g"])
+            self._print_risk_summary(risk, info["total_food_g"], info["counted_food_g"])
         return info
 
 

@@ -75,7 +75,8 @@ class DietModel:
                  gl_max=None, avg_gi_max=None, refined_carb_pct_e_max=None,
                  amdr_overrides=None, dataset=None, requirement_overrides=None,
                  nutrient_bounds=None, absorption=None, group_limits=None,
-                 extra_constraints=None, exclude_names=None, exclude_tags=None):
+                 extra_constraints=None, exclude_names=None, exclude_tags=None,
+                 weight_exempt_tags=None, weight_exempt_names=None):
         self.data = dataset if dataset is not None else DATA
         exclude_names = set(exclude_names or [])
         exclude_tags = set(exclude_tags or [])
@@ -91,6 +92,14 @@ class DietModel:
 
         self.foods = [f for f in self.data["foods"] if _keep(f)]
         self.n = len(self.foods)
+        # 食物总重约束的计重系数：weight_exempt_tags/names 指定的食物（如牛奶）豁免计重，
+        # 但仍计入所有营养约束与分组克数限制。
+        self.weight_exempt_tags = set(weight_exempt_tags or [])
+        self.weight_exempt_names = set(weight_exempt_names or [])
+        self.weight_counted = np.array([
+            0.0 if (f["name"] in self.weight_exempt_names
+                    or self.weight_exempt_tags.intersection(f.get("tags", []))) else 1.0
+            for f in self.foods], dtype=float)
         self.req = dict(self.data["requirements"][profile]) if isinstance(profile, str) else dict(profile)
         if requirement_overrides:
             self.req.update(requirement_overrides)
@@ -253,7 +262,7 @@ class DietModel:
                 self._add_row(label, lambda V, v=vec: v, -np.inf, ub, food_only=True)
         if "max_food_g_day" in self.data.get("risk_limits", {}):
             self._add_row("group:total_food_weight",
-                          lambda V: V("__weight_g__"), -np.inf,
+                          lambda V, v=self.weight_counted: v, -np.inf,
                           float(self.data["risk_limits"]["max_food_g_day"]), food_only=True)
         # 自定义分组克数限制：{"name","tags","names","min_g","max_g"}（补剂不计入）
         for g in self.group_limits:
@@ -434,15 +443,21 @@ class DietModel:
         chosen = [(self.foods[i]["name"], x[i], self.cost_g[i] * x[i])
                   for i in range(self.n) if x[i] > 0.05]
         total_g = float(np.sum(x))
+        counted_g = self._counted_food_g(x)
         if verbose:
-            self._print_report_body(title, total, chosen, intakes, eaa, risk, total_g)
+            self._print_report_body(title, total, chosen, intakes, eaa, risk, total_g, counted_g)
         return {"cost_day": total, "n_foods": len(chosen), "total_food_g": round(total_g, 2),
+                "counted_food_g": round(counted_g, 2),
                 "items": [{"name": n, "g": round(g, 2), "cost": round(c, 4)} for n, g, c in chosen],
                 "intakes": {k: round(v, 3) for k, v in intakes.items()},
                 "eaa": {k: round(v, 1) for k, v in eaa.items()},
                 "risk": risk}
 
-    def _print_report_body(self, title, total, chosen, intakes, eaa, risk, total_g):
+    def _counted_food_g(self, x):
+        """计入 max_food_g_day 约束的食物重量（豁免食物如牛奶不计入）。"""
+        return float(np.dot(self.weight_counted, x[:self.n]))
+
+    def _print_report_body(self, title, total, chosen, intakes, eaa, risk, total_g, counted_g):
         print(f"\n=== {title} | 日成本 {total:.3f} 元 | 月成本 {total*30:.2f} 元 | 品种 {len(chosen)} ===")
         print(f"{'食物':<24}{'克/日':>9}{'元/日':>9}{'元/kg可食部':>13}")
         for name, g, cost in sorted(chosen, key=lambda t: -t[2]):
@@ -466,9 +481,9 @@ class DietModel:
         for aa, val in eaa.items():
             need = self.data["eaa_pattern"][aa] * self.req["protein"]
             print(f"  {aa:<9}{val:>8.0f} / {need:>7.0f}  ({val/need*100:>5.1f}%)")
-        self._print_risk_summary(risk, total_g)
+        self._print_risk_summary(risk, total_g, counted_g)
 
-    def _print_risk_summary(self, risk, food_total_g):
+    def _print_risk_summary(self, risk, food_total_g, counted_food_g=None):
         print("风险成分、供能比与升糖压力核查：")
         chol_extra = (f"≤{self.cholesterol_limit_mg:.0f} mg" if self.cholesterol_limit_mg is not None
                       else "未设硬上限（DRIs 2023 一般成人无 UL；高血脂情景可设 300mg）")
@@ -491,7 +506,17 @@ class DietModel:
         print(f"  EPA+DHA {risk['epa_dha']:.2f} g / ≤{rl.get('epa_dha_g_day_max', 2.0):.0f}, "
               f"B6 {risk['b6']:.1f} mg / ≤{rl.get('b6_ul_mg', 60.0):.0f}, "
               f"添加糖 {risk['added_sugars']:.1f} g / ≤{rl.get('added_sugars_g_day', 25.0):.0f}, 酒精 {risk['alcohol']:.1f} g")
-        print(f"  食物总重 {food_total_g:.1f} g / ≤{rl.get('max_food_g_day', 2000):.0f} g（补剂不计入）")
+        limit_g = rl.get('max_food_g_day', 2000)
+        if counted_food_g is not None and abs(food_total_g - counted_food_g) > 0.05:
+            ex = []
+            if self.weight_exempt_tags:
+                ex.append("标签:" + ",".join(sorted(self.weight_exempt_tags)))
+            if self.weight_exempt_names:
+                ex.append("名称:" + ",".join(sorted(self.weight_exempt_names)))
+            print(f"  食物总重 {counted_food_g:.1f} g / ≤{limit_g:.0f} g（补剂不计入；"
+                  f"豁免 {'；'.join(ex)} 共{food_total_g - counted_food_g:.1f} g，含豁免合计 {food_total_g:.1f} g）")
+        else:
+            print(f"  食物总重 {food_total_g:.1f} g / ≤{limit_g:.0f} g（补剂不计入）")
 
 
 def main():
